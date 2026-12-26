@@ -34,7 +34,7 @@ pub fn Kind.writable(k: Kind) -> bool { k == .Text || k == .Frame || k.closed() 
 pub fn Kind.inked(k: Kind) -> bool { k == .Pen || k == .Marker }
 
 /// `color` picks from the palette, or is one of its own (see `CUSTOM`). `fill`: 0 none, 1 hatched, 2 solid. `size`: 0 to 2.
-/// `line`: 0 drawn by hand, 1 clean, 2 dashed. `square`: 1 for a line that turns at right angles only.
+/// `line`: 0 drawn by hand, 1 clean, 2 dashed. `square`: 0 for a bend, 1 for orthogonal routing, 2 for freehand.
 @derive(Copy, Eq, Show)
 pub struct Style { color: u32 = 0, fill: u32 = 0, size: u32 = 1, line: u32 = 0, square: u32 = 0 }
 

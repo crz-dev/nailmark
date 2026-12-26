@@ -13,6 +13,16 @@ priv fn mixed(h: u64, v: u64) -> u64 { (h ^ v).wrapping_mul(0x100000001B3u64) }
 
 /// The pictures on the board, each once.
 pub fn Board.sights(b: Board) -> Vec<Sight> {
+    sights_of(b, true)
+}
+
+pub fn Board.picture_keys(b: Board) -> Vec<u64> {
+    let keys: Vec<u64> = []
+    for s in sights_of(b, false) { keys.push(s.key) }
+    keys
+}
+
+priv fn sights_of(b: Board, files: bool) -> Vec<Sight> {
     let out: Vec<Sight> = []
     for i in 0..b.shapes.len() {
         let s = b.shapes[i]
@@ -22,7 +32,7 @@ pub fn Board.sights(b: Board) -> Vec<Sight> {
         for v in [s.crop.x0, s.crop.y0, s.crop.x1, s.crop.y1] { key = mixed(key, v.to_bits().to_u64()) }
         let twice = false
         for j in 0..out.len() { if out[j].key == key { twice = true } }
-        if !twice { out.push(Sight { key, bytes: b.photos[p].bytes.clone(), crop: s.crop }) }
+        if !twice { out.push(Sight { key, bytes: if files { b.photos[p].bytes.clone() } else { [] }, crop: s.crop }) }
     }
     out
 }

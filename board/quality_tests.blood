@@ -1,0 +1,90 @@
+namespace board
+
+test "camera and tool choices do not dirty the document, snapshots round trip" {
+    let b = noted_board("capture")
+    b.add_photo(a_file(51u64), picture(100u64, 80u64), 100u64, 80u64, .None)
+    let edits = b.edits
+    let view = b.view_edits
+    b.pan(10.0, -22.0)
+    b.zoom_at(at(300.0, 200.0), 2.0)
+    use_tool(mut b, .Pen)
+    restyle(mut b, 0u64, 5u32)
+    assert b.edits == edits && b.view_edits > view
+    let c = b.snapshot()
+    assert c.images.len() == 0u64 && c.past.len() == 0u64
+    let original = std.bytes.Bytes.into_vec(encode(b, Place {}))
+    assert original == std.bytes.Bytes.into_vec(encode(c, Place {}))
+    b.undo()
+    b.trim_photos()
+    assert b.images[0].levels.len() == 0u64 && b.unread().is_none()
+    b.redo()
+    assert b.unread().is_some() && b.photo_file(0u64).len() == 51u64
+    assert original == std.bytes.Bytes.into_vec(encode(c, Place {}))
+    b.undo()
+    draw(mut b, .Rect, at(200.0, 200.0), at(280.0, 360.0))
+    b.trim_photos()
+    assert b.photos.len() == 0u64 && b.images.len() == 0u64
+}
+
+test "visible cards take precedence and cached text remains searchable" {
+    provide { std.tasks.PoolTasks } {
+        let b = noted_board("needle")
+        let original = drawn(b)
+        b.show_finder(cards(40u64))
+        b.live_card()
+        let saved = b.preview(0u64)
+        b.finder.scroll = 1100.0
+        assert (b.next_card() ?? 0u64) > 2u64
+        close_finder(mut b)
+        assert drawn(b) == original
+        b.show_finder(cards(2u64))
+        b.restore_preview(0u64, saved)
+        write(mut b, "needle")
+        assert b.finder.hits.len() == 1u64 && b.finder.hits[0] == 0u64
+        assert b.finder.thumbs[0].levels.len() > 0u64
+    }
+}
+
+test "navigation reuses a canvas then restores exact pixels at rest" {
+    provide { std.tasks.PoolTasks } {
+        let b = fresh()
+        b.resize(1600.0, 1000.0)
+        b.add_photo(a_file(61u64), picture(1000u64, 620u64), 1000u64, 620u64, .None)
+        let px = Vec.filled<u32>(1600000u64, 0u32)
+        b.down(at(350.0, 200.0), true)
+        b.moved(at(355.0, 205.0))
+        let _ = b.paint(mut px)
+        let first = b.motion.cam.x
+        assert b.motion.pixels.len() > 0u64
+        b.moved(at(365.0, 210.0))
+        let _ = b.paint(mut px)
+        assert b.motion.cam.x == first
+        b.up()
+        assert stale(mut b, mut px) == 0u64 && b.motion.pixels.len() == 0u64
+        b.wheel(at(500.0, 300.0), 120.0, false, true)
+        b.step(16.0)
+        let _ = b.paint(mut px)
+        assert b.motion.pixels.len() > 0u64
+        while b.gliding() { b.step(16.0) }
+        assert stale(mut b, mut px) == 0u64 && b.motion.pixels.len() == 0u64
+    }
+}
+
+test "DPI changes preserve document coordinates and pen pressure stays bounded" {
+    let b = fresh()
+    b.pressure = 0.1
+    b.down(at(200.0, 210.0), false)
+    for i in 1..40u64 {
+        b.now = i.to_f64() * 4.0
+        b.pressure = if i < 30u64 { 1.0 } else { 0.0 }
+        b.moved(at(200.0 + i.to_f32(), 210.0))
+    }
+    assert near(b.live.pts[39].x, 239.0) && b.live.press[39] < 0.1
+    for p in b.live.press { assert p >= 0.0 && p <= 1.0 }
+    b.up()
+    let old = drawn(b)
+    let p = b.to_board(at(300.0, 200.0))
+    b.rescale(1.5)
+    b.resize(1500.0, 960.0)
+    assert drawn(b) == old && apart(p, b.to_board(at(450.0, 300.0))) < 0.01
+}

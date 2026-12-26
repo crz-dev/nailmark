@@ -1,8 +1,8 @@
-/// The lyne window: Win32 called directly from Blood, with no C and no graphics driver.
+/// The Nailmark window: Win32 called directly from Blood, with no C and no graphics driver.
 Package {
-    name: "lyne"
+    name: "nailmark"
     version: "0.1.0"
-    entry: "lyne.main"
+    entry: "nailmark.main"
     deps: [Dep { name: "board" }, Dep { name: "ink" }]
     ffi: .Some { value: Ffi {
         symbols: ["*"]

@@ -3,7 +3,7 @@
 namespace board
 
 @derive(Copy, Eq)
-priv enum Sheet { Nothing, Main, Shapes, Tools, Look, Actions, Keys, Card, Align, Dyes }
+priv enum Sheet { Nothing, Main, Shapes, Tools, Look, Actions, Keys, Card, Align, Dyes, Commands, Quick }
 
 /// The shapes behind the shapes button, by their buttons.
 priv const STRIP: [u64; 10] = [3, 4, 5, 21, 22, 23, 24, 25, 26, 8]
@@ -20,6 +20,8 @@ priv fn is_stock(kind: Kind) -> bool { kind == .Rect || kind == .Ellipse || kind
 
 /// The rows of a list, from top to bottom.
 priv fn rows(b: Board) -> Vec<u64> {
+    if b.sheet == .Commands { return command_rows(b) }
+    if b.sheet == .Quick { return [SELECT, 9u64, 10u64, MORE, 7u64, TEXT, 14u64, ERASER, HAND].to_vec() }
     if b.sheet == .Main {
         let ids: Vec<u64> = [NEW, BOARDS, OPEN, SAVE, EXPORT].to_vec()
         if b.frame_count() > 1u64 { ids.push(EXPORT_FRAMES) }
@@ -29,7 +31,7 @@ priv fn rows(b: Board) -> Vec<u64> {
             ids.push(REPLAY)
             ids.push(GAP)
         }
-        for id in [GRID, THEME, GAP, KEYS] { ids.push(id) }
+        for id in [GRID, THEME, GAP, SEARCH_TOOLS, KEYS] { ids.push(id) }
         return ids
     }
     if b.sheet == .Tools { return [10u64, FRAME, PHOTO, SNIP, GLASS, LIBRARY, LASER_TOOL, HAND].to_vec() }
@@ -74,7 +76,7 @@ priv fn look_rows(b: Board) -> Vec<u64> {
 }
 
 /// How many choices the row starting with `id` has, and what it is called.
-priv fn choices(id: u64) -> u64 { if id == PATHS || id == SPREADS { 2u64 } else { 3u64 } }
+priv fn choices(id: u64) -> u64 { if id == SPREADS { 2u64 } else { 3u64 } }
 priv fn row_name(id: u64) -> str { match id { 54 => "Thickness", 57 => "Line", 51 => "Fill", 95 => "Path", 101 => "Across", 104 => "Up and down", _ => "Space evenly" } }
 priv fn in_rows(b: Board) -> bool { b.sheet == .Look || b.sheet == .Align }
 
@@ -85,7 +87,7 @@ priv const ROW: f32 = 33.0
 priv fn row_of_list(b: Board, ids: Vec<u64>) -> f32 {
     let gaps: f32 = 0.0
     for i in 0..ids.len() { if ids[i] == GAP { gaps += 1.0 } }
-    low(ROW, (b.h / b.k - 28.0 - gaps * SPLIT) / high(ids.len().to_f32() - gaps, 1.0))
+    low(ROW, (b.h / b.k - (if b.sheet == .Commands { 72.0 } else { 28.0 }) - gaps * SPLIT) / high(ids.len().to_f32() - gaps, 1.0))
 }
 priv const SPLIT: f32 = 11.0
 priv const LIST_SIZE: f32 = 13.0
@@ -115,7 +117,11 @@ priv fn fitted(b: Board, x: f32, y: f32, w: f32, h: f32) -> Area {
 priv fn sheet_area(b: Board) -> Area {
     let k = b.k
     if b.sheet == .Nothing || b.sheet == .Shapes { return Area {} }
-    if b.sheet == .Keys { return fitted(b, (b.w - 664.0 * k) * 0.5, (b.h - 392.0 * k) * 0.5, 664.0, 392.0) }
+    if b.sheet == .Keys {
+        let w = low(708.0, b.w / k - 16.0)
+        let h = low(556.0, b.h / k - 16.0)
+        return fitted(b, (b.w - w * k) * 0.5, (b.h - h * k) * 0.5, w, h)
+    }
     if b.sheet == .Dyes {
         let (w, h) = dyes_size(b)
         let from = bar_button(b, DYES)
@@ -133,6 +139,11 @@ priv fn sheet_area(b: Board) -> Area {
         return fitted(b, (from.x0 + from.x1 - 224.0 * k) * 0.5, from.y0 - (14.0 + h) * k, 224.0, h)
     }
     let ids = rows(b)
+    if b.sheet == .Commands {
+        let w = low(420.0, b.w / k - 20.0)
+        let h = 56.0 + high(1.0, ids.len().to_f32()) * row_of_list(b, ids)
+        return fitted(b, (b.w - w * k) * 0.5, low(118.0 * k, (b.h - h * k) * 0.5), w, h)
+    }
     let w: f32 = 0.0
     let h: f32 = 12.0
     for i in 0..ids.len() {
@@ -141,6 +152,7 @@ priv fn sheet_area(b: Board) -> Area {
         w = high(w, said(b, name, LIST_SIZE) + said(b, keys, LIST_SIZE - 1.0))
     }
     w = high((w + 58.0 + (if b.sheet == .Actions || b.sheet == .Card { 0.0 } else { 30.0 })).ceil(), 190.0)
+    if b.sheet == .Quick { return fitted(b, b.sheet_at.x + 6.0 * k, b.sheet_at.y - 22.0 * k, w, h) }
     if b.sheet == .Main {
         let from = bar_button(b, MENU)
         return fitted(b, from.x0 - 6.0 * k, from.y1 + 14.0 * k, w, h)
@@ -173,7 +185,7 @@ priv fn spots(b: Board) -> Vec<Spot> {
         return out
     }
     let ids = rows(b)
-    let y = a.y0 + 6.0 * k
+    let y = a.y0 + (if b.sheet == .Commands { 50.0 } else { 6.0 }) * k
     for i in 0..ids.len() {
         let tall = (if ids[i] == GAP { SPLIT } else { row_of_list(b, ids) }) * k
         out.push(Spot { id: ids[i], at: Area { x0: a.x0 + 6.0 * k, y0: y, x1: a.x1 - 6.0 * k, y1: y + tall } })
@@ -198,7 +210,7 @@ priv fn sheet_hit(b: Board, p: Pt) -> u64 {
 /// Whether choice `id` is on the open sheet.
 priv fn on_sheet(b: Board, id: u64) -> bool {
     if b.sheet == .Nothing || b.sheet == .Shapes || b.sheet == .Keys { return false }
-    if b.sheet == .Look { return (id >= FILLS && id < LINES + 3u64) || (id >= PATHS && id < PATHS + 2u64) }
+    if b.sheet == .Look { return (id >= FILLS && id < LINES + 3u64) || (id >= PATHS && id < PATHS + 3u64) }
     if b.sheet == .Align { return id >= ALIGNS && id < SPREADS + 2u64 }
     if b.sheet == .Dyes { return id >= CELLS && id < USED + b.used.len() }
     let ids = rows(b)
@@ -223,6 +235,7 @@ priv fn toggle_sheet(mut b: Board, sheet: Sheet) {
 
 priv fn close_sheet(mut b: Board) {
     if b.sheet == .Nothing { return }
+    clear_preview(mut b)
     if b.sheet == .Keys { b.touch_all() }
     touch_tip(mut b)
     b.tip = false
@@ -281,6 +294,7 @@ priv fn add_sheet(b: Board, a: Area, mut scene: ink.Scene) {
     }
     add_float(area, k, t, mut scene.panels)
     if b.sheet == .Dyes { add_dyes(b, area, t, a, mut scene); return }
+    if b.sheet == .Commands { command_title(b, area, t, a, mut scene) }
     let all = spots(b)
     if in_rows(b) {
         let ids = look_rows(b)
@@ -298,7 +312,7 @@ priv fn add_sheet(b: Board, a: Area, mut scene: ink.Scene) {
         }
         // On a list only the row under the mouse stands out, and the tool in use.
         let active = is_active(b, id) && (b.sheet == .Look || b.sheet == .Tools)
-        let fill = if active { backing(b, id, t) } else if id == b.hover { t.hover } else { 0u32 }
+        let fill = if b.sheet == .Commands && i == std.num.min(b.command, 6u64) { t.soft } else if active { backing(b, id, t) } else if id == b.hover { t.hover } else { 0u32 }
         let side = if in_rows(b) { k } else { 0.0 }
         if fill != 0u32 { add_button(Area { x0: at.x0 + side, y0: at.y0, x1: at.x1 - side, y1: at.y1 }, k, fill, t, mut scene.panels) }
         if in_rows(b) {
@@ -306,7 +320,7 @@ priv fn add_sheet(b: Board, a: Area, mut scene: ink.Scene) {
             continue
         }
         let x = at.x0 + 10.0 * k
-        if b.sheet != .Actions && b.sheet != .Card {
+        if b.sheet != .Actions && b.sheet != .Card && b.sheet != .Commands {
             add_icon(b, id, Area { x0: x, y0: at.y0, x1: x + 20.0 * k, y1: at.y1 }, t, mut scene)
             x += 30.0 * k
         }
@@ -358,24 +372,64 @@ priv fn caps_width(b: Board, keys: str) -> f32 {
     w - 5.0
 }
 
-priv const TOOL_KEYS: [(str, str); 13] = [("Select", "V"), ("Pen, marker", "P M"), ("Shapes", "S"), ("Rectangle, ellipse, diamond", "R O D"), ("Arrow, line", "A L"), ("Text", "T"), ("Post-it", "N"), ("Picture", "I"), ("Crop a picture", "C"), ("Frame, present frames", "F F5"), ("Your library", "B"), ("Eraser, laser pointer", "E K"), ("Move around", "H")]
-priv const OTHER_KEYS: [(str, str); 13] = [("Move around", "Space -drag"), ("Zoom", "Ctrl -scroll"), ("Show everything", "Shift 1"), ("Undo, redo", "Ctrl Z Y"), ("Copy, paste, duplicate", "Ctrl C V D"), ("Group, lock", "Ctrl G L"), ("Line up edges", "Ctrl Shift -arrows"), ("To front, to back", "] ["), ("Write on a shape or arrow", "Enter"), ("Keep proportions", "Shift -drag"), ("All boards", "Ctrl F"), ("Back from a linked board", "Alt Left"), ("Save as a picture", "Ctrl E")]
+// A section on each side starts at the same baseline. The last column holds the key caps.
+priv const DRAW_KEYS: [(str, str); 8] = [
+    ("Select", "V"), ("Pen / marker", "P M"), ("Shapes", "S"), ("Box / oval / diamond", "R O D"),
+    ("Arrow / line", "A L"), ("Text / sticky note", "T N"), ("Picture / crop", "I C"), ("Eraser / laser", "E K")
+]
+priv const EDIT_KEYS: [(str, str); 8] = [
+    ("Undo / redo", "Ctrl Z Y"), ("Copy / paste", "Ctrl C V"), ("Duplicate", "Ctrl D"), ("Group / lock", "Ctrl G L"),
+    ("Align edges", "Ctrl Shift -arrows"), ("To front / back", "] ["), ("Add a label", "Enter"), ("Keep proportions", "Shift -drag")
+]
+priv const VIEW_KEYS: [(str, str); 7] = [
+    ("Hand", "H"), ("Pan", "Space -drag"), ("Zoom", "Ctrl -scroll"), ("Fit drawing", "Shift 1"),
+    ("Reset zoom", "Ctrl 0"), ("Grid", "G"), ("Focus mode", "Tab")
+]
+priv const BOARD_KEYS: [(str, str); 7] = [
+    ("Quick tools", "Q"), ("Find a command", "Ctrl K"), ("Library", "B"), ("All boards", "Ctrl F"),
+    ("Back to board", "Alt Left"), ("Frame / present", "F F5"), ("Export image", "Ctrl E")
+]
 
 priv fn add_keys(b: Board, area: Area, t: Theme, a: Area, mut scene: ink.Scene) {
     let k = b.k
-    say(b, "Keyboard shortcuts", Pt { x: area.x0 + 28.0 * k, y: area.y0 + 38.0 * k }, 17.0, t.plain, a, true, mut scene)
-    let close = "Esc"
-    let _ = add_caps(b, close, area.x1 - (28.0 + caps_width(b, close)) * k, area.y0 + 37.0 * k, t, a, mut scene)
+    let w = (area.x1 - area.x0) / k
+    let h = (area.y1 - area.y0) / k
+    let compact = h < 470.0
+    let margin = if w < 620.0 { 14.0f32 } else { 24.0f32 }
+    let header = if compact { 47.0f32 } else { 69.0f32 }
+    let row = (h - header - (if compact { 30.0 } else { 52.0 })) / 15.0
+    let top = area.y0 + (if compact { 26.0 } else { 37.0 }) * k
+    say(b, "Keyboard shortcuts", Pt { x: area.x0 + margin * k, y: top }, 18.0, t.plain, a, true, mut scene)
+    let _ = add_caps(b, "Esc", area.x1 - (margin + caps_width(b, "Esc")) * k, top - k, t, a, mut scene)
+    let mid = middle(area).x.floor()
+    scene.panels.push(ink.Panel { x0: mid, x1: mid + k, y0: area.y0 + (header - 10.0) * k, y1: area.y1 - 18.0 * k, radius: 0.0, ink: t.edge })
     for side in 0..2u64 {
-        let x = area.x0 + (28.0 + side.to_f32() * 320.0) * k
-        for i in 0..13u64 {
-            let (name, keys) = if side == 0u64 { TOOL_KEYS[i] } else { OTHER_KEYS[i] }
-            let y = area.y0 + (71.0 + i.to_f32() * 23.0) * k
-            say(b, name, Pt { x, y }, LIST_SIZE, t.plain, a, true, mut scene)
-            let _ = add_caps(b, keys, x + (288.0 - caps_width(b, keys)) * k, y, t, a, mut scene)
+        let x = (if side == 0u64 { area.x0 } else { mid }) + margin * k
+        let right = (if side == 0u64 { mid } else { area.x1 }) - margin * k
+        for block in 0..2u64 {
+            let title = if block == 0u64 { if side == 0u64 { "DRAW" } else { "EDIT" } } else if side == 0u64 { "CANVAS" } else { "BOARDS & TOOLS" }
+            let base = area.y0 + (header + (if block == 0u64 { 0.0 } else { 8.0 * row + (if compact { 20.0 } else { 32.0 }) })) * k
+            say(b, title, Pt { x, y: base }, 11.5, t.accent, a, true, mut scene)
+            for i in 0..8u64 {
+                if block == 1u64 && i == 7u64 { break }
+                let (name, keys) = if block == 0u64 { if side == 0u64 { DRAW_KEYS[i] } else { EDIT_KEYS[i] } } else if side == 0u64 { VIEW_KEYS[i] } else { BOARD_KEYS[i] }
+                let y = base + (i.to_f32() + 1.0) * row * k
+                let at = right - caps_width(b, keys) * k
+                let size = if compact || w < 600.0 { 12.0f32 } else { 13.5f32 }
+                let _ = say_all(b, trimmed(b, codes_of(name), size, (at - x) / k - 6.0), Pt { x, y }, size, t.plain, a, true, mut scene)
+                if compact {
+                    let label = match keys {
+                        "Shift -drag" => "Shift + drag", "Space -drag" => "Space + drag"
+                        "Ctrl -scroll" => "Ctrl + scroll", "Ctrl Shift -arrows" => "Ctrl Shift + arrows"
+                        _ => keys.clone()
+                    }
+                    say(b, label, Pt { x: right - said(b, label, 11.5) * k, y }, 11.5, t.dim, a, true, mut scene)
+                } else {
+                    let _ = add_caps(b, keys, at, y, t, a, mut scene)
+                }
+            }
         }
     }
-    say(b, "Tip: hold the pen still at the end of a stroke, and a rough shape becomes a proper one.", Pt { x: area.x0 + 28.0 * k, y: area.y1 - 20.0 * k }, 12.0, t.dim, a, true, mut scene)
 }
 
 /// What an empty board says.
@@ -383,9 +437,9 @@ priv fn add_welcome(b: Board, a: Area, mut scene: ink.Scene) {
     let k = b.k
     let t = theme(b)
     let y = (b.h * 0.5).floor()
-    let title = "Ready when you are"
+    let title = "Draw something."
     say(b, title, Pt { x: ((b.w - said(b, title, 24.0) * k) * 0.5).floor(), y: y - 22.0 * k }, 24.0, t.plain, a, true, mut scene)
-    let more = "Pick a tool and draw, or drop a picture here."
+    let more = "Sketch with the pen and hold still to make a shape."
     say(b, more, Pt { x: ((b.w - said(b, more, 14.0) * k) * 0.5).floor(), y: y + 4.0 * k }, 14.0, t.dim, a, true, mut scene)
     let tips: [(str, str); 3] = [("Space -drag", "to move"), ("Ctrl -scroll", "to zoom"), ("?", "for all shortcuts")]
     let w: f32 = 48.0

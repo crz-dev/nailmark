@@ -38,6 +38,7 @@ pub fn Board.memory_letters(b: Board) -> Vec<u32> { b.memory.title.clone() }
 
 /// Where it is shown, in pixels; empty when it isn't.
 priv fn memory_area(b: Board) -> Area {
+    if b.focus { return Area {} }
     if b.memory.path.is_empty() || b.shapes.len() > 0u64 || b.finder.open || b.drag == .Draw { return Area {} }
     let k = b.k
     let w = 316.0 * k

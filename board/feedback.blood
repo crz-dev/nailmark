@@ -1,0 +1,88 @@
+namespace board
+
+/// Preserve the current position when another tool is chosen mid-transition.
+priv fn tool_position(b: Board) -> f32 {
+    for id in [SELECT, 9u64, MORE, 7u64, TEXT, 14u64, ERASER, TOOLS] {
+        if is_active(b, id) { return indicator_x(b, middle(bar_button(b, id)).x) }
+    }
+    0.0
+}
+
+priv fn indicator_x(b: Board, to: f32) -> f32 {
+    if b.tool_from == 0.0 || b.tool_ms >= 150.0 { return to }
+    let left = 1.0 - b.tool_ms / 150.0
+    to + (b.tool_from - to) * left * left * left
+}
+
+/// A style transfer is one undo step, even with several objects selected.
+priv fn apply_sample(mut b: Board, style: Style) {
+    if is_held(b) || picked_count(b) == 0u64 { return }
+    hold(mut b)
+    for i in 0..b.shapes.len() {
+        if !b.shapes[i].on { continue }
+        let kind = b.shapes[i].kind
+        if kind == .Frame || kind == .Image { continue }
+        let reroute = kind.straight() && b.shapes[i].style.square != style.square
+        b.shapes[i].style = style
+        if reroute {
+            touch_at(mut b, i)
+            b.shapes[i].bow = 0.0
+            lay(mut b, i)
+        }
+        if kind == .Note || kind == .Text || b.shapes[i].text.len() > 0u64 {
+            b.shapes[i].font = font_on(kind, style.size)
+        }
+        remake(mut b, i)
+    }
+    follow(mut b)
+    settle_changes(mut b)
+    touch_bars(mut b)
+}
+
+priv fn clear_progress(mut b: Board) {
+    if b.progress == 0.0 { return }
+    let patch = around(b.rest_at, 19.0 * b.k)
+    touch(mut b, patch)
+    b.progress = 0.0
+}
+
+priv fn add_progress(b: Board, mut scene: ink.Scene) {
+    if b.progress == 0.0 { return }
+    let path: Vec<f32> = []
+    for i in 0..=32u64 {
+        let angle = i.to_f32() * 0.19634954 * b.progress - 1.5707963
+        path.push(b.rest_at.x + 14.0 * b.k * std.f32.cos(angle))
+        path.push(b.rest_at.y + 14.0 * b.k * std.f32.sin(angle))
+    }
+    add_line(path, 1.4 * b.k, theme(b).accent, 1.0, true, mut scene)
+}
+
+priv fn preview_option(id: u64) -> bool {
+    (id >= INKS && id < INKS + COLORS) || (id >= FILLS && id < LINES + 3u64)
+}
+
+priv fn clear_preview(mut b: Board) {
+    if b.preview == 0u64 { return }
+    b.preview = 0u64
+    touch_picked(mut b)
+}
+
+/// Only the render copy changes. Text resizing requires a fresh layout and is applied on click.
+priv fn preview_style(b: Board, mut s: Shape) {
+    let id = b.preview
+    if id < FILLS {
+        s.style.color = (id - INKS).to_u32()
+        return
+    }
+    if id < SIZES {
+        if !s.kind.closed() || s.kind == .Note { return }
+        s.style.fill = (id - FILLS).to_u32()
+    } else if id < LINES {
+        if s.kind == .Note || s.kind == .Text || s.text.len() > 0u64 { return }
+        s.style.size = (id - SIZES).to_u32()
+    } else {
+        if s.kind.inked() || s.kind == .Note || s.kind == .Text { return }
+        s.style.line = (id - LINES).to_u32()
+    }
+    build(mut s, b.glyphs)
+}

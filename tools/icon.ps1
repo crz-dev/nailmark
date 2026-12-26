@@ -1,33 +1,34 @@
-# Draws app\lyne.ico: one looping pen stroke, an "l", on lyne's dark indigo.
+# Draws app\nailmark.ico: a fingertip with its nail, in white on black. The arch is also an n.
 param([string]$Preview)
 $ErrorActionPreference = 'Stop'
 Add-Type -AssemblyName System.Drawing
 $root = Split-Path $PSScriptRoot
-# The stroke, as cubic curves on a 100-unit square.
-$loop = [Drawing.PointF[]]@(@(22,66),@(44,64),@(69,42),@(66,24),@(64,12),@(47,14),@(44,34),@(41,56),@(42,82),@(58,81),@(67,80),@(74,72),@(79,63) | % { [Drawing.PointF]::new($_[0], $_[1]) })
 function Draw([int]$size) {
   $big = [math]::Max(1024, $size * 4); $s = $big / 100
   $b = [Drawing.Bitmap]::new($big, $big); $g = [Drawing.Graphics]::FromImage($b); $g.SmoothingMode = 'AntiAlias'; $g.ScaleTransform($s, $s)
   # Small sizes fill more of the square and get a bolder line, so they stay readable.
   $edge = if ($size -le 24) { 0 } elseif ($size -le 48) { 2 } else { 5 }
-  $side = 100 - 2 * $edge; $d = 46
+  $side = 100 - 2 * $edge; $d = 44
   $shape = [Drawing.Drawing2D.GraphicsPath]::new()
   $shape.AddArc($edge, $edge, $d, $d, 180, 90); $shape.AddArc($edge + $side - $d, $edge, $d, $d, 270, 90); $shape.AddArc($edge + $side - $d, $edge + $side - $d, $d, $d, 0, 90); $shape.AddArc($edge, $edge + $side - $d, $d, $d, 90, 90); $shape.CloseFigure()
-  $fill = [Drawing.Drawing2D.LinearGradientBrush]::new([Drawing.PointF]::new(0, 0), [Drawing.PointF]::new(0, 100), [Drawing.Color]::FromArgb(92, 99, 214), [Drawing.Color]::FromArgb(54, 56, 138))
-  $g.FillPath($fill, $shape)
-  # Like lyne's ink, the line swells and thins: circles along the curve.
-  $wide = if ($size -le 16) { 12.5 } elseif ($size -le 24) { 11 } elseif ($size -le 48) { 9.5 } else { 8.5 }
-  $swell = if ($size -le 24) { 0 } else { 0.42 }
-  for ($c = 0; $c -lt 4; $c++) {
-    $p = $loop[(3 * $c)..(3 * $c + 3)]
-    for ($i = 0; $i -le 300; $i++) {
-      $t = $i / 300; $u = 1 - $t; $all = ($c + $t) / 4
-      $x = $u*$u*$u*$p[0].X + 3*$u*$u*$t*$p[1].X + 3*$u*$t*$t*$p[2].X + $t*$t*$t*$p[3].X
-      $y = $u*$u*$u*$p[0].Y + 3*$u*$u*$t*$p[1].Y + 3*$u*$t*$t*$p[2].Y + $t*$t*$t*$p[3].Y
-      $r = $wide / 2 * (1 - $swell * [math]::Pow([math]::Abs(2 * $all - 1), 2.5))
-      $g.FillEllipse([Drawing.Brushes]::White, [single]($x - $r), [single]($y - $r), [single](2 * $r), [single](2 * $r))
-    }
-  }
+  $paper = [Drawing.Drawing2D.LinearGradientBrush]::new([Drawing.PointF]::new(0, 0), [Drawing.PointF]::new(0, 100), [Drawing.Color]::FromArgb(26, 26, 26), [Drawing.Color]::FromArgb(0, 0, 0))
+  $g.FillPath($paper, $shape)
+  # A thin edge, so the black doesn't get lost on a dark taskbar.
+  $g.SetClip($shape); $rim = [Drawing.Pen]::new([Drawing.Color]::FromArgb(255, 58, 58, 58), $(if ($size -le 24) { 7 } elseif ($size -le 48) { 4 } else { 1.6 })); $g.DrawPath($rim, $shape); $g.ResetClip()
+  # Smaller sizes get a bolder line and fill more of the square.
+  $line = if ($size -le 16) { 9.5 } elseif ($size -le 24) { 8.5 } elseif ($size -le 48) { 6.8 } else { 5.4 }
+  $gap = if ($size -le 24) { 7 } elseif ($size -le 48) { 5.4 } else { 4.2 }
+  $grow = if ($size -le 24) { 0.84 } elseif ($size -le 48) { 0.76 } else { 0.68 }
+  function Trace($numbers) { $p = for ($i = 0; $i -lt $numbers.Count; $i += 2) { [Drawing.PointF]::new($numbers[$i], $numbers[$i + 1]) }; $path = [Drawing.Drawing2D.GraphicsPath]::new(); $path.AddBeziers([Drawing.PointF[]]$p); $path }
+  $white = [Drawing.SolidBrush]::new([Drawing.Color]::FromArgb(245, 245, 245))
+  $g.TranslateTransform(50, 50); $g.ScaleTransform($grow, $grow); $g.TranslateTransform(-50, -49.5)
+  $pen = [Drawing.Pen]::new($white, $line); $pen.StartCap = 'Round'; $pen.EndCap = 'Round'
+  $g.DrawPath($pen, (Trace (21.5, 90, 21.5, 56, 20, 9, 50, 9, 80, 9, 78.5, 56, 78.5, 90)))
+  $nail = Trace (50, 21.5, 64, 21.5, 66.5, 33, 66.5, 47, 66.5, 61, 62, 66, 50, 66, 38, 66, 33.5, 61, 33.5, 47, 33.5, 33, 36, 21.5, 50, 21.5)
+  # A dark line parts the crescent at its root from the rest.
+  $band = [Drawing.Region]::new([Drawing.RectangleF]::new(0, 0, 100, 100)); $over = [Drawing.Drawing2D.GraphicsPath]::new(); $over.AddEllipse(33, 55 - $gap / 2, 34, 30); $under = [Drawing.Drawing2D.GraphicsPath]::new(); $under.AddEllipse(33, 55 + $gap / 2, 34, 30)
+  $band.Intersect($over); $band.Exclude($under)
+  $all = [Drawing.Region]::new($nail); $all.Exclude($band); $g.FillRegion($white, $all)
   $g.Dispose()
   # Halve step by step: a plain average, so no detail is skipped.
   while ($b.Width -ge 2 * $size) { $n = [math]::Max($size, [int]($b.Width / 2)); $h = Shrink $b $n; $b.Dispose(); $b = $h }
@@ -49,8 +50,8 @@ for ($i = 0; $i -lt $sizes.Count; $i++) {
   $w.Write([uint32]$images[$i].Length); $w.Write([uint32]$at); $at += $images[$i].Length
 }
 foreach ($m in $images) { $w.Write([byte[]]$m) }
-[IO.File]::WriteAllBytes("$root\app\lyne.ico", $out.ToArray())
-'app\lyne.ico: {0:n1} KB' -f ($out.Length / 1KB)
+[IO.File]::WriteAllBytes("$root\app\nailmark.ico", $out.ToArray())
+'app\nailmark.ico: {0:n1} KB' -f ($out.Length / 1KB)
 if ($Preview) {
   # Every size on light and dark, with the small ones also enlarged.
   $b = [Drawing.Bitmap]::new(1000, 560); $g = [Drawing.Graphics]::FromImage($b); $g.InterpolationMode = 'NearestNeighbor'; $g.PixelOffsetMode = 'Half'

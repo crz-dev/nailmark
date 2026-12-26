@@ -1,7 +1,7 @@
 /// Emoji and other characters beyond the first 65,536, which Windows' older text calls can't look
 /// up by themselves. The font's own tables say which outlines make up each emoji, and in which
 /// colours; the board draws those like any other letter, so emoji are as sharp at any zoom.
-namespace lyne
+namespace nailmark
 
 /// Parts of the emoji font's tables, read the first time an emoji is needed.
 priv struct Palette { cmap: Vec<u8> = [], bases: Vec<u8> = [], layers: u32 = 0, colours: Vec<u8> = [] }
@@ -11,15 +11,15 @@ priv fn big16(v: Vec<u8>, at: u64) -> u32 { if at + 2u64 > v.len() { 0u32 } else
 priv fn big32(v: Vec<u8>, at: u64) -> u32 { (big16(v, at) << 16u32) | big16(v, at + 2u64) }
 
 /// `size` bytes of a font's table from `offset` on, or nothing if they aren't there.
-priv fn table(dc: u64, name: str, offset: u32, size: u32) -> Vec<u8> needs { lyne.win.Sys } {
+priv fn table(dc: u64, name: str, offset: u32, size: u32) -> Vec<u8> needs { nailmark.win.Sys } {
     let tag = std.bytes.load_u32_le(std.bytes.of_str(name), 0u64)
     let out = Vec.filled<u8>(size.to_u64(), 0u8)
-    if size == 0u32 || lyne.win.Sys.font_data(dc, tag, offset, mut out, size) != size { return [] }
+    if size == 0u32 || nailmark.win.Sys.font_data(dc, tag, offset, mut out, size) != size { return [] }
     out
 }
 
 /// The part of a font's character table that covers every character (format 12), or nothing.
-priv fn full_cmap(dc: u64) -> Vec<u8> needs { lyne.win.Sys } {
+priv fn full_cmap(dc: u64) -> Vec<u8> needs { nailmark.win.Sys } {
     let head = table(dc, "cmap", 0u32, 4u32)
     let n = big16(head, 2u64)
     let list = table(dc, "cmap", 4u32, n * 8u32)
@@ -59,7 +59,7 @@ priv fn is_emoji(c: u32) -> bool {
 }
 
 /// An emoji with its colours. `.None` if the font has none for `c`.
-priv fn emoji(mut f: Fonts, c: u32) -> Option<board.Glyph> needs { lyne.win.Sys, std.Unsafe } {
+priv fn emoji(mut f: Fonts, c: u32) -> Option<board.Glyph> needs { nailmark.win.Sys, std.Unsafe } {
     let dc = font(mut f, 6u64)
     if f.palette.cmap.len() == 0u64 {
         let head = table(dc, "COLR", 0u32, 14u32)
@@ -86,12 +86,12 @@ priv fn emoji(mut f: Fonts, c: u32) -> Option<board.Glyph> needs { lyne.win.Sys,
     let layers = table(dc, "COLR", f.palette.layers + first * 4u32, n * 4u32)
     let raw = Vec.filled<u8>(262144u64, 0u8)
     let out = board.Glyph {}
-    let m = lyne.win.Metrics {}
-    let _ = lyne.win.Sys.glyph(dc, id, 0x182u32, mut m, 262144u32, mut raw, lyne.win.Matrix {})
+    let m = nailmark.win.Metrics {}
+    let _ = nailmark.win.Sys.glyph(dc, id, 0x182u32, mut m, 262144u32, mut raw, nailmark.win.Matrix {})
     out.wide = m.step_x.to_f32() / EM
     for i in 0..layers.len() / 4u64 {
         // By number instead of by character (GGO_GLYPH_INDEX).
-        let size = lyne.win.Sys.glyph(dc, big16(layers, i * 4u64), 0x182u32, mut m, 262144u32, mut raw, lyne.win.Matrix {})
+        let size = nailmark.win.Sys.glyph(dc, big16(layers, i * 4u64), 0x182u32, mut m, 262144u32, mut raw, nailmark.win.Matrix {})
         if size == 0xFFFFFFFFu32 || size == 0u32 { continue }
         read_outline(raw[0..size.to_u64()], mut out)
         let colour = big16(layers, i * 4u64 + 2u64).to_u64() * 4u64
@@ -104,7 +104,7 @@ priv fn emoji(mut f: Fonts, c: u32) -> Option<board.Glyph> needs { lyne.win.Sys,
 }
 
 /// A character beyond the first 65,536 that is no emoji, from whichever font has it.
-priv fn rare(mut f: Fonts, c: u32) -> board.Glyph needs { lyne.win.Sys, std.Unsafe } {
+priv fn rare(mut f: Fonts, c: u32) -> board.Glyph needs { nailmark.win.Sys, std.Unsafe } {
     let which = 2u64
     let id = 0u32
     for i in [2u64, 3u64, 4u64, 5u64] {
@@ -115,9 +115,9 @@ priv fn rare(mut f: Fonts, c: u32) -> board.Glyph needs { lyne.win.Sys, std.Unsa
         }
     }
     let raw = Vec.filled<u8>(65536u64, 0u8)
-    let m = lyne.win.Metrics {}
+    let m = nailmark.win.Metrics {}
     // Outline 0 is the empty box that stands for a missing character.
-    let size = lyne.win.Sys.glyph(font(mut f, which), id, 0x182u32, mut m, 65536u32, mut raw, lyne.win.Matrix {})
+    let size = nailmark.win.Sys.glyph(font(mut f, which), id, 0x182u32, mut m, 65536u32, mut raw, nailmark.win.Matrix {})
     let g = board.Glyph { wide: m.step_x.to_f32() / EM }
     if size != 0xFFFFFFFFu32 { read_outline(raw[0..size.to_u64()], mut g) }
     g

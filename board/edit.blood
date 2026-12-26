@@ -37,7 +37,7 @@ priv fn swap_in(mut b: Board, at: u64, from: Option<Shape>, to: Option<Shape>) {
 
 pub fn Board.undo(mut b: Board) {
     if b.drag != .None { cancel(mut b); return }
-    stop_typing(mut b)
+    if b.editing != 0u32 { recall_text(mut b, false); return }
     let .Some(step) = (try b.past.pop()).ok() else { return }
     unpick(mut b)
     let i = step.changes.len()
@@ -51,7 +51,7 @@ pub fn Board.undo(mut b: Board) {
 
 pub fn Board.redo(mut b: Board) {
     if b.drag != .None { return }
-    stop_typing(mut b)
+    if b.editing != 0u32 { recall_text(mut b, true); return }
     let .Some(step) = (try b.future.pop()).ok() else { return }
     unpick(mut b)
     for i in 0..step.changes.len() { swap_in(mut b, step.changes[i].at, step.changes[i].was, step.changes[i].now) }
@@ -475,6 +475,7 @@ priv fn turn_to(mut b: Board, at: Pt) {
         } else if was.kind.straight() {
             b.shapes[i].a = turned(was.a, c, spin)
             b.shapes[i].z = turned(was.z, c, spin)
+            if free_path(was) { for j in 0..was.pts.len() { b.shapes[i].pts[j] = turned(was.pts[j], c, spin) } }
             if is_square(was) { lay(mut b, i) }
         } else {
             let m = middle(box_of(was))
@@ -736,9 +737,13 @@ priv fn ungroup(mut b: Board) {
 priv fn restyle(mut b: Board, what: u64, value: u32) {
     // Post-its keep a colour of their own.
     if what == 0u64 && noted(b) { b.note_color = value } else { b.style = styled(b.style, what, value) }
-    b.edits += 1u64
+    b.view_edits += 1u64
     if b.editing != 0u32 {
+        b.edits += 1u64
         if find(b, b.editing) is .Some(i) {
+            interrupt_typing(mut b)
+            let old = b.shapes[i].text.clone()
+            remember_text(mut b, i, move old)
             b.shapes[i].style = styled(b.shapes[i].style, what, value)
             if what == 2u64 { b.shapes[i].font = font_on(b.shapes[i].kind, value) }
             remake(mut b, i)
@@ -803,6 +808,7 @@ priv fn write_at(mut b: Board, at: Pt) {
     let a = Pt { x: at.x, y: at.y - font * LINE_HEIGHT * 0.5 }
     let s = Shape { id: new_id(mut b), kind: .Text, style: Style { fill: 0, line: 0, ..b.style }, a, z: a, font }
     build(mut s, b.glyphs)
+    b.typing_history = TypingHistory {}
     b.editing = s.id
     b.shapes.push(s)
     b.fresh = true
@@ -824,6 +830,7 @@ priv fn edit_text(mut b: Board, i: u64) {
     b.before.push(Was { at: i, shape: b.shapes[i].clone() })
     if b.shapes[i].kind != .Text && b.shapes[i].kind != .Note && b.shapes[i].text.len() == 0u64 { b.shapes[i].font = font_for(b.style.size) * 0.85 }
     build(mut b.shapes[i], b.glyphs)
+    b.typing_history = TypingHistory {}
     b.editing = b.shapes[i].id
     b.fresh = false
     b.anchor = 0u64
@@ -839,6 +846,7 @@ priv fn stop_typing(mut b: Board) {
     let .Some(i) = find(b, b.editing) else { return }
     touch_at(mut b, i)
     b.editing = 0u32
+    b.typing_history = TypingHistory {}
     if b.stage.mode == .Glass { b.tool = b.stage.tool }
     touch_bars(mut b)
     let blank = b.shapes[i].text.len() == 0u64
@@ -848,6 +856,8 @@ priv fn stop_typing(mut b: Board) {
         remake(mut b, i)
     }
     if b.shapes[i].kind == .Text && blank {
+        // The empty draft may already have been autosaved during a pause.
+        if b.fresh { b.edits += 1u64 }
         let _ = try b.shapes.remove(i)
         if !b.fresh && b.before.len() == 1u64 {
             let before = std.mem.replace(mut b.before, [])
@@ -870,23 +880,35 @@ priv fn stop_typing(mut b: Board) {
 }
 
 /// Whether typed characters go into the board, the search for one, or the code of a colour.
-pub fn Board.typing(b: Board) -> bool { b.editing != 0u32 || b.finder.open || b.sheet == .Dyes }
+pub fn Board.typing(b: Board) -> bool { b.editing != 0u32 || b.finder.open || b.sheet == .Dyes || b.sheet == .Commands }
 
 /// Types `codes` over the selected characters. Their glyphs must be in `glyphs` already.
 pub fn Board.type_text(mut b: Board, codes: [u32]) {
     if b.finder.open { finder_type(mut b, codes); return }
+    if b.sheet == .Commands { command_type(mut b, codes); return }
     if b.sheet == .Dyes { hex_type(mut b, codes); return }
     let .Some(i) = find(b, b.editing) else { return }
     touch_at(mut b, i)
     let from = std.num.min(b.caret, b.anchor)
     let to = std.num.max(b.caret, b.anchor)
-    let text: Vec<u32> = []
+    let text = Vec.with_capacity<u32>(b.shapes[i].text.len() - (to - from) + codes.len())
     for j in 0..from { text.push(b.shapes[i].text[j]) }
     for j in 0..codes.len() { text.push(if codes[j] == 10u32 && b.shapes[i].kind == .Frame { 32u32 } else { codes[j] }) }
-    b.caret = text.len()
-    b.anchor = b.caret
+    let end = text.len()
     for j in to..b.shapes[i].text.len() { text.push(b.shapes[i].text[j]) }
-    b.shapes[i].text = text
+    let previous = std.mem.replace(mut b.shapes[i].text, move text)
+    let single = codes.len() == 1u64 && codes[0] != 10u32
+    let continued = single && from == to && b.typing_history.join && b.now >= b.typing_history.time && b.now - b.typing_history.time < 850.0
+    let boundary = from > 0u64 && blank_char(previous[from - 1u64]) && single && !blank_char(codes[0])
+    if !continued || boundary {
+        remember_text(mut b, i, move previous)
+    }
+    b.typing_history.join = single
+    b.typing_history.time = b.now
+    b.typing_history.column = .None
+    b.caret = end
+    while inside_character(b.shapes[i].text, b.caret) { b.caret += 1u64 }
+    b.anchor = b.caret
     remake(mut b, i)
     follow(mut b)
     b.edits += 1u64
@@ -943,7 +965,7 @@ priv fn nearest_upright(b: Board, i: u64, p: Pt) -> u64 {
         }
     }
     // Behind whatever belongs to the character.
-    while best < s.text.len() && is_joiner(s.text[best]) { best += 1u64 }
+    while inside_character(s.text, best) { best += 1u64 }
     best
 }
 
@@ -952,10 +974,10 @@ priv fn step_over(text: Vec<u32>, at: u64, ahead: bool) -> u64 {
     let i = at
     if ahead {
         if i < text.len() { i += 1u64 }
-        while i < text.len() && is_joiner(text[i]) { i += 1u64 }
+        while inside_character(text, i) { i += 1u64 }
     } else {
-        while i > 1u64 && is_joiner(text[i - 1u64]) { i -= 1u64 }
         if i > 0u64 { i -= 1u64 }
+        while inside_character(text, i) { i -= 1u64 }
     }
     i
 }
@@ -969,6 +991,14 @@ priv fn typing_key(mut b: Board, code: u64, ctrl: bool, shift: bool) -> bool {
     let go = b.caret
     // One line up or down, keeping the column.
     let line = LINE_HEIGHT * b.shapes[i].fit
+    let vertical = code == 0x26u64 || code == 0x28u64
+    if vertical && b.shapes[i].letters.len() == 0u64 { return true }
+    if vertical {
+        if b.typing_history.column.is_none() { b.typing_history.column = .Some(b.shapes[i].letters[go].x) }
+        b.typing_history.join = false
+    } else if (code >= 0x23u64 && code <= 0x27u64) || (ctrl && code == 0x41u64) {
+        interrupt_typing(mut b)
+    }
     match code {
         0x25 => {
             if ctrl { go = word_edge(b.shapes[i].text, b.caret, false) } else if from != to && !shift { go = from } else { go = step_over(b.shapes[i].text, go, false) }
@@ -980,14 +1010,19 @@ priv fn typing_key(mut b: Board, code: u64, ctrl: bool, shift: bool) -> bool {
         0x28 => go = beside(b, i, 0.0, line)
         0x24 => go = if ctrl { 0u64 } else { beside(b, i, -1.0e6, 0.0) }
         0x23 => go = if ctrl { n } else { beside(b, i, 1.0e6, 0.0) }
-        0x08 => {
-            if from == to { b.anchor = if ctrl { word_edge(b.shapes[i].text, from, false) } else { step_over(b.shapes[i].text, from, false) } }
-            if b.anchor != b.caret { b.type_text([]) }
-            return true
-        }
-        0x2E => {
-            if from == to { b.anchor = if ctrl { word_edge(b.shapes[i].text, from, true) } else { step_over(b.shapes[i].text, from, true) } }
-            if b.anchor != b.caret { b.type_text([]) }
+        0x08 | 0x2E => {
+            let ahead = code == 0x2Eu64
+            let anchor = b.anchor
+            if from == to {
+                b.anchor = if ctrl { word_edge(b.shapes[i].text, from, ahead) } else { step_over(b.shapes[i].text, from, ahead) }
+            }
+            if b.anchor != b.caret {
+                b.type_text([])
+                // The one-character range was internal. Undo should return to
+                // the original caret, or restore a real selection if there was one.
+                let last = b.typing_history.back.len() - 1u64
+                b.typing_history.back[last].anchor = anchor
+            }
             return true
         }
         0x0D => {
@@ -1012,18 +1047,29 @@ priv fn typing_key(mut b: Board, code: u64, ctrl: bool, shift: bool) -> bool {
 
 priv fn beside(b: Board, i: u64, dx: f32, dy: f32) -> u64 {
     let s = b.shapes[i]
+    if b.caret >= s.letters.len() { return 0u64 }
     let l = s.letters[b.caret]
-    nearest_upright(b, i, Pt { x: l.x + dx, y: l.y - s.fit * 0.3 + dy })
+    let x = if dy == 0.0 { l.x + dx } else { b.typing_history.column ?? l.x }
+    nearest_upright(b, i, Pt { x, y: l.y - s.fit * 0.3 + dy })
 }
 
 priv fn word_edge(text: Vec<u32>, from: u64, ahead: bool) -> u64 {
     let i = from
     if ahead {
-        while i < text.len() && text[i] > 32u32 { i += 1u64 }
-        while i < text.len() && text[i] <= 32u32 { i += 1u64 }
+        if i < text.len() {
+            let kind = word_class(text[i])
+            while i < text.len() && word_class(text[i]) == kind { i = step_over(text, i, true) }
+        }
+        while i < text.len() && blank_char(text[i]) { i = step_over(text, i, true) }
         return i
     }
-    while i > 0u64 && text[i - 1u64] <= 32u32 { i -= 1u64 }
-    while i > 0u64 && text[i - 1u64] > 32u32 { i -= 1u64 }
+    while i > 0u64 && blank_char(text[step_over(text, i, false)]) { i = step_over(text, i, false) }
+    if i == 0u64 { return i }
+    let kind = word_class(text[step_over(text, i, false)])
+    while i > 0u64 {
+        let prev = step_over(text, i, false)
+        if word_class(text[prev]) != kind { break }
+        i = prev
+    }
     i
 }

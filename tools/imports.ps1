@@ -1,5 +1,5 @@
-# Lists the DLLs lyne.exe needs at launch, and those it loads later. Fails if one isn't part of Windows.
-param([string]$Exe = "$PSScriptRoot\..\build\lyne.exe")
+# Lists the DLLs nailmark.exe needs at launch, and those it loads later. Fails if one isn't part of Windows.
+param([string]$Exe = "$PSScriptRoot\..\build\nailmark.exe")
 $b = [IO.File]::ReadAllBytes((Resolve-Path $Exe)); $pe = [BitConverter]::ToInt32($b, 0x3C)
 $n = [BitConverter]::ToUInt16($b, $pe + 6); $opt = $pe + 24; $table = $opt + [BitConverter]::ToUInt16($b, $pe + 20)
 function At([uint32]$rva) { for ($i = 0; $i -lt $n; $i++) { $s = $table + 40 * $i; $va = [BitConverter]::ToUInt32($b, $s + 12); if ($rva -ge $va -and $rva -lt $va + [BitConverter]::ToUInt32($b, $s + 16)) { return $rva - $va + [BitConverter]::ToUInt32($b, $s + 20) } } }

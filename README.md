@@ -1,20 +1,24 @@
 <img src="docs/icon.png" width="96" alt="">
 
-# lyne
+# Nailmark
 
 A tiny whiteboard for Windows that opens almost instantly. Written in [Blood](https://github.com/anomalyco/blood).
 
-![A diagram drawn in lyne: labelled shapes joined by arrows, a cloud, a cylinder, a star, some of them turned, marker and pen](docs/lyne.png)
+![A diagram drawn in Nailmark: labelled shapes joined by arrows, a cloud, a cylinder, a star, some of them turned, marker and pen](docs/nailmark.png)
 
-**[Download the latest version](https://github.com/crz-dev/lyne/releases/latest)** for Windows 10 or 11 (x64). It is one small program that needs nothing else installed.
+**[Download the latest version](https://github.com/crz-dev/nailmark/releases/latest)** for Windows 10 or 11 (x64). It is one small program that needs nothing else installed.
 
 > Early experiment: one window, showing one board at a time.
 
+> Nailmark was called lyne up to 0.9. [What happens to your boards](#coming-from-lyne)
+
 - **Out of your way.** Eight tools, one menu, and only the options that matter for what is picked. Right-click anything for what can be done with it, and press `?` for every shortcut.
+- **Quick tools.** Press `Q` for tools at the pointer, `Ctrl K` to search commands, or `Tab` to hide and restore the bars. Click the zoom percentage and enter a value from 10 to 2000, then press Enter. `Ctrl 0` returns to 100%.
+- **Try a style.** Hover over a swatch, fill, line or stroke weight to preview it on selected shapes. Click to apply it. Use **Copy style** and **Paste style** in command search to transfer a selection's style.
 - **Ink that keeps up.** The line always ends exactly under the pen, and takes about 0.13 ms to redraw per movement with 1,000 shapes on the board. Pen pressure sets the width; with a mouse, speed does.
 - **Draw and hold.** Sketch a rough circle, box, diamond, triangle, line, curve or arrow with the pen, keep still for half a second, and it becomes a proper one. Keep holding and drag to size it. One undo brings your own line back.
 - **Shapes with character.** Rectangles, ellipses, diamonds, triangles, hexagons, stars, clouds, cylinders and speech bubbles, each drawn as one confident pen line. Or choose clean or dashed.
-- **Arrows that stick** to shapes and follow them around, and bend by their middle. Or let them turn at right angles, going around the shapes they join.
+- **Arrows that stick** to shapes and follow them around, and bend by their middle. Choose **Style → Path** for a bend, right angles, or a freehand path. With freehand selected, drag a curve or spiral and release to place the arrowhead.
 - **Words on arrows.** Double-click an arrow and type. The line makes room.
 - **Lines up and spaces out** what is picked: right-click, then "Line up", or `Ctrl` `Shift` and an arrow key.
 - **Any colour.** Eight that suit both themes are at hand. Behind the ring next to them are 72 more, and room to type or paste a code.
@@ -25,7 +29,7 @@ A tiny whiteboard for Windows that opens almost instantly. Written in [Blood](ht
 - **Frames.** Press `F` and drag around a part of the board, then type its name. What is inside moves along, and each frame can be saved or copied as a picture by itself. "Save every frame" writes them all: one picture each, or one PDF with a page for each.
 - **A library of your own shapes.** Right-click anything and choose "Add to library". `B` shows what you kept, on every board: click one to put it down. Excalidraw's `.excalidrawlib` files can be added to it.
 - **Excalidraw, both ways.** Open or drop an `.excalidraw` file and it becomes a new board. The file itself is left as it was. `Ctrl` `E` saves as one too, with arrows still attached and labels, frames and pictures in place.
-- **Handwritten text and labels**, sharp at every zoom, with emoji in colour.
+- **Handwritten text and labels**, sharp at every zoom, with emoji in colour. While editing, double-click a word to select it. Use `Ctrl` `Z` and `Ctrl` `Y` to undo and redo typing, pastes and deletions. Once you finish, the whole edit is one undo step on the board.
 - **Laser pointer.** Press `K` to point at things with a glowing line that fades away.
 - **Lock** what should stay put with `Ctrl` `L`, and draw over it freely.
 - **Opens in about 35 ms** to a visible window (median of 10 launches, Ryzen 5 5500, Windows 11), from a program of about 1.7 MB that uses about 24 MB of memory and no CPU while idle.
@@ -48,7 +52,7 @@ A tiny whiteboard for Windows that opens almost instantly. Written in [Blood](ht
 
 ![A frame shown over the whole screen, with the keys for it at the bottom](docs/show.png)
 
-![A red ring, an arrow and some words drawn on top of another program's chart, with lyne's bar above](docs/over.png)
+![A red ring, an arrow and some words drawn on top of another program's chart, with Nailmark's bar above](docs/over.png)
 
 ![A replay half way through: one frame is drawn, the other is still to come](docs/replay.png)
 
@@ -110,7 +114,7 @@ While drawing or resizing, `Shift` keeps proportions and snaps lines and turning
 You need Windows 10 or 11 on x64, Blood 0.0.22, Clang 16 or newer with `lld-link`, and the Visual Studio C++ Build Tools. Put Clang on `PATH` or set `BLOOD_CC` to `clang.exe`.
 
 ```powershell
-pwsh tools/build.ps1     # builds build\lyne.exe
+pwsh tools/build.ps1     # builds build\nailmark.exe
 blood test               # runs the tests
 pwsh tools/measure.ps1   # measures launch time, memory and idle CPU
 pwsh tools/autosave-test.ps1   # checks saving in real windows, in a temporary folder
@@ -122,23 +126,24 @@ pwsh tools/hold-test.ps1       # draws rough shapes and holds still, at the pace
 pwsh tools/find-test.ps1       # links, old boards, and the search through handwriting and pictures, in real windows
 pwsh tools/share-test.ps1      # frames, the library and saving for Excalidraw, in real windows
 pwsh tools/show-test.ps1       # presents frames, makes a video and draws over the screen, in real windows
-pwsh tools/window-test.ps1     # minimises, fills the screen, restores and closes with lyne's own window controls
+pwsh tools/window-test.ps1     # minimises, fills the screen, restores and closes with Nailmark's own window controls
+pwsh tools/move-test.ps1       # brings over boards from lyne, as Nailmark was called before
 pwsh tools/paste-test.ps1      # pastes pictures, in a window station with a clipboard of its own
-pwsh tools/imports.ps1   # checks that lyne.exe only needs what comes with Windows
-pwsh tools/release.ps1 0.9.0   # packs lyne.exe and its installer into a zip
+pwsh tools/imports.ps1   # checks that nailmark.exe only needs what comes with Windows
+pwsh tools/release.ps1 0.9.0   # packs nailmark.exe and its installer into a zip
 pwsh tools/demo.ps1      # draws in a real window and saves pictures of it
-pwsh tools/icon.ps1      # draws app\lyne.ico
+pwsh tools/icon.ps1      # draws app\nailmark.ico
 pwsh tools/ink.ps1       # draws handwriting at different speeds, to judge the ink by eye
 ```
 
 ## Install
 
-[Download the zip](https://github.com/crz-dev/lyne/releases/latest) and extract it. `lyne.exe` runs as it is. `Install.cmd` also adds it to the Start menu, sets up the three shortcut keys and has `.lyne` files open with it, and `Uninstall.cmd` undoes that. lyne isn't signed, so Windows may warn about it the first time. Antivirus programs sometimes mistake small unsigned programs for harmful ones: Microsoft Defender did so with one development build of 0.3.0, on a machine-learning guess. If that happens to a download, please open an issue rather than switching protection off.
+[Download the zip](https://github.com/crz-dev/nailmark/releases/latest) and extract it. `nailmark.exe` runs as it is. `Install.cmd` also adds it to the Start menu, sets up the three shortcut keys and has `.nail` files open with it, and `Uninstall.cmd` undoes that. Nailmark isn't signed, so Windows may warn about it the first time. Antivirus programs sometimes mistake small unsigned programs for harmful ones: Microsoft Defender did so with one development build of 0.3.0, on a machine-learning guess. If that happens to a download, please open an issue rather than switching protection off.
 
 From a build of your own:
 
 ```powershell
-pwsh tools/install.ps1              # copies the built lyne.exe to %LOCALAPPDATA%\Programs\lyne and has .lyne files open with it
+pwsh tools/install.ps1              # copies the built nailmark.exe to %LOCALAPPDATA%\Programs\Nailmark and has .nail files open with it
 pwsh tools/install.ps1 -StartMenu   # also adds it to the Start menu, with the shortcut keys
 pwsh tools/install.ps1 -SketchKey 'Ctrl+Alt+J' -ScreenshotKey '' -OverKey ''   # chooses the keys; '' is none
 pwsh tools/install.ps1 -Remove      # undoes all of that, and leaves your boards alone
@@ -148,7 +153,7 @@ All of this is for your user only and needs no administrator rights. Run it agai
 
 ### Shortcut keys
 
-`Ctrl` `Alt` `D` for a new sketch, `Ctrl` `Alt` `G` for a part of the screen and `Ctrl` `Alt` `F` to draw over it belong to three Start menu entries, "lyne sketch", "lyne screenshot" and "lyne over". Windows itself listens for them, so nothing of lyne runs in the background. To change or turn off a key, find the entry in the Start menu, choose "Open file location", then right-click it, "Properties", "Shortcut key". Installing again keeps your choice. If a key already types a character on one of your keyboards, `Install.cmd` leaves it alone and says so. The same works without the keys: `lyne.exe -new`, `lyne.exe -snip` and `lyne.exe -over`.
+`Ctrl` `Alt` `D` for a new sketch, `Ctrl` `Alt` `G` for a part of the screen and `Ctrl` `Alt` `F` to draw over it belong to three Start menu entries, "Nailmark sketch", "Nailmark screenshot" and "Nailmark over". Windows itself listens for them, so nothing of Nailmark runs in the background. To change or turn off a key, find the entry in the Start menu, choose "Open file location", then right-click it, "Properties", "Shortcut key". Installing again keeps your choice. If a key already types a character on one of your keyboards, `Install.cmd` leaves it alone and says so. The same works without the keys: `nailmark.exe -new`, `nailmark.exe -snip` and `nailmark.exe -over`.
 
 ## Layout
 
@@ -161,31 +166,37 @@ All of this is for your user only and needs no administrator rights. Run it agai
 
 ## Where boards are saved
 
-A board with a name is saved in the file you chose. Others go in `%LOCALAPPDATA%\lyne` as `board.lyne`, `board-2.lyne` and so on, which is where `Ctrl` `O` starts from when the current board has no name. Changes are written a moment after you make them. A new save replaces the old one only once it is complete. If an unnamed board is ever damaged, lyne keeps it as `board-unreadable-1.lyne` and starts a new one. If a board's file can't be reached when lyne closes, a copy goes in lyne's folder. Kept shapes are small boards in its `library` folder. What lyne read in handwriting and pictures is in `words.txt`, so nothing is read twice. It can be deleted at any time, and lyne reads again. Set `LYNE_DATA` to use another folder.
+A board with a name is saved in the file you chose. Others go in `%LOCALAPPDATA%\Nailmark` as `board.nail`, `board-2.nail` and so on, which is where `Ctrl` `O` starts from when the current board has no name. A background writer saves changes a moment after you make them. Moving the view or choosing a tool alone waits until you save, switch boards or close the window. A new save replaces the old one only once it is complete. If an unnamed board is ever damaged, Nailmark keeps it as `board-unreadable-1.nail` and starts a new one. If Nailmark detects that another program changed the file, it pauses autosave. Use `Ctrl` `Shift` `S` to save your work under another name. If the board can't be saved on close, Nailmark saves a recovery copy in its own folder and shows its location at the next launch. If that fails too, the board stays open. Kept shapes are small boards in its `library` folder. What Nailmark read in handwriting and pictures is in `words.txt`, so nothing is read twice. It can be deleted at any time, and Nailmark reads again. Set `NAILMARK_DATA` to use another folder.
+
+## Coming from lyne
+
+The first time Nailmark starts, it copies the boards and the library in `%LOCALAPPDATA%\lyne` to its own folder. The originals stay where they are, so you can delete that folder once you are happy. Boards you named yourself stay in their own `.lyne` files, which open and save as before. New boards end in `.nail`; the format is the same.
+
+Installing Nailmark replaces an installed lyne and keeps your shortcut keys. Close lyne first.
 
 ## Known limits
 
 - Draw and hold knows triangles with two even sides, and leaves shapes under about 40 pixels alone, as those are mostly handwriting.
-- The board finder shows boards in lyne's own folder and named ones that lyne has opened. Deleted boards go to the Recycle Bin.
+- The board finder shows boards in Nailmark's own folder and named ones that Nailmark has opened. Deleted boards go to the Recycle Bin.
 - Square arrows go around the two shapes they join, but not around others in between.
 - Colours outside the palette look the same in both themes, so a very dark one is hard to see on a dark board.
 - Handwriting and pictures are read by what comes with Windows, on your PC and nowhere else, and only while All boards is open. It works for the languages you have installed in Windows, and best with clear writing in level lines.
 - A link can only find boards that All boards shows. If you move a named board to another folder, open it once from there.
-- Boards saved by 0.8 can't be opened by older versions of lyne.
+- Boards saved by 0.8 or later can't be opened by older versions.
 - Drawing over the screen covers the display the mouse is on, and not programs that take the whole screen for themselves, such as some games.
 - A replay goes in the order things were made, at an even pace, and takes 20 seconds at most. What was erased or changed on the way isn't in it.
 - Videos have no sound and need the media features of Windows, which its N editions leave out until you add them.
-- Undo starts afresh when you switch boards.
-- If another program changes a board's file while it is open in lyne, lyne's version replaces it.
+- Undo and redo stay in memory for up to five recently visited boards, with an estimated 32 MiB shared budget. Large histories may be shortened or dropped. Closing Nailmark or opening a changed version of a file clears its history.
+- Nailmark checks the file size and last write time before replacing a board. Changes that preserve both can go undetected.
 - Full redraws at 3440x1440 take about 3 ms with 1,000 shapes on screen, and about 19 ms with 10,000.
 - Text uses the Segoe Print font that comes with Windows, and other Windows fonts for Chinese, Japanese and Korean. Right-to-left scripts are not supported.
 - Emoji made of several joined ones, such as families, flags and skin tones, show as their parts or plain.
 - In SVG and PDF files, letters are outlines, so their text can't be selected or searched.
 - Pictures can be up to 40 MB each, and those above 16 megapixels are shown at half size or less. The formats are the ones Windows can read, which leaves out SVG. In an Excalidraw file, those show as an empty frame.
-- Excalidraw drawings take on lyne's look: its eight colours, three line widths and its own handwriting. Elbow arrows stay arrows and find their own way. Others with several corners become ink that ends in an arrow.
+- Excalidraw drawings take on Nailmark's look: its eight colours, three line widths and its own handwriting. Elbow arrows stay arrows and find their own way. Others with several corners become ink that ends in an arrow.
 - Frames can't be turned, and what sticks out of one is cut off only in the saved picture. A shape belongs to a frame when its middle is inside.
-- In a file saved for Excalidraw, shapes it doesn't have, such as stars, clouds and cylinders, become closed lines. They look the same, but come back into lyne as lines.
-- A photo covering a 3440x1440 screen takes about 12 ms to redraw while panning.
+- In a file saved for Excalidraw, shapes it doesn't have, such as stars, clouds and cylinders, become closed lines. They look the same, but come back into Nailmark as lines.
+- While panning or zooming on a busy board or a large photo, Nailmark can show a softer preview. The full detail returns when the view stops.
 - While a window edge is being dragged, new space stays blank until you let go.
 
 ## License

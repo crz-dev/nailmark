@@ -1,5 +1,5 @@
-/// lyne: a whiteboard that opens instantly.
-namespace lyne
+/// Nailmark: a whiteboard that opens instantly.
+namespace nailmark
 
 /// Per-window storage: the bitmap holding the finished picture, and its size.
 priv const PICTURE: i32 = 0
@@ -11,28 +11,42 @@ priv const PAPER: i32 = 24
 priv const HANDED: i32 = 32
 /// Thousandths of a pixel to an interface unit in a window with its own controls, or else 0.
 priv const OWN: i32 = 40
-/// Marks a message from another lyne that carries such a path.
+/// Marks a message from another Nailmark that carries such a path.
 priv const HAND_OVER: u64 = 0x656E796C
 
 /// Copies the finished picture to the window.
-priv fn show_picture(hwnd: u64, dc: u64) needs { lyne.win.Sys } {
-    let w = lyne.win.Sys.slot(hwnd, WIDTH).to_i32()
-    let h = lyne.win.Sys.slot(hwnd, HEIGHT).to_i32()
-    let _ = lyne.win.Sys.copy(dc, 0i32, 0i32, w, h, lyne.win.Sys.slot(hwnd, PICTURE), 0i32, 0i32, 0x00CC0020u32)
+priv fn show_picture(hwnd: u64, dc: u64) needs { nailmark.win.Sys } {
+    let w = nailmark.win.Sys.slot(hwnd, WIDTH).to_i32()
+    let h = nailmark.win.Sys.slot(hwnd, HEIGHT).to_i32()
+    let _ = nailmark.win.Sys.copy(dc, 0i32, 0i32, w, h, nailmark.win.Sys.slot(hwnd, PICTURE), 0i32, 0i32, 0x00CC0020u32)
 }
 
 /// Windows can call this at any moment, including while `main`'s loop is blocked by an edge
 /// being dragged, so it only relies on what is stored with the window.
-@c_fn("lyne_window_proc")
+@c_fn("nailmark_window_proc")
 pub fn window_proc(hwnd: u64, kind: u32, w: u64, l: i64) -> i64 {
-    provide { lyne.win.Sys, std.Unsafe } {
+    provide { nailmark.win.Sys, std.Unsafe } {
+        if kind == 0x02E0u32 && nailmark.win.Sys.slot(hwnd, OWN) != 0u64 {
+            // WM_DPICHANGED supplies the new outer rectangle in physical pixels.
+            let r = std.ffi.MutPtr.from_raw<i32>(l.to_u64())
+            let x = r.read_at(0u64)
+            let y = r.read_at(1u64)
+            let _ = nailmark.win.Sys.set_slot(hwnd, OWN, ((w & 65535u64) * 1000u64 + 48u64) / 96u64)
+            let _ = nailmark.win.Sys.move_window(hwnd, 0u64, x, y, r.read_at(2u64) - x, r.read_at(3u64) - y, 0x14u32)
+            let _ = nailmark.win.Sys.post(hwnd, 0u32, 0u64, 0i64)
+            return 0i64
+        }
+        if kind == 0x0010u32 && nailmark.win.Sys.slot(hwnd, OWN) != 0u64 && nailmark.win.Sys.slot(hwnd, HANDED) != COVER {
+            let _ = nailmark.win.Sys.post(hwnd, 0x8001u32, 0u64, 0i64)
+            return 0i64
+        }
         if kind == 0x0002u32 {
             // Not when only the cover for picking a part of the screen goes.
-            if lyne.win.Sys.slot(hwnd, HANDED) != COVER { lyne.win.Sys.quit(0i32) }
+            if nailmark.win.Sys.slot(hwnd, HANDED) != COVER { nailmark.win.Sys.quit(0i32) }
             return 0i64
         }
         // Moves and resizes arrive only here. Wake `main` so it redraws and remembers the place.
-        if kind == 0x0003u32 || kind == 0x0005u32 { let _ = lyne.win.Sys.post(hwnd, 0u32, 0u64, 0i64) }
+        if kind == 0x0003u32 || kind == 0x0005u32 { let _ = nailmark.win.Sys.post(hwnd, 0u32, 0u64, 0i64) }
         // Another launch hands over a file. Only note it: `main` may be busy with a dialog.
         if kind == 0x004Au32 {
             let parcel = std.ffi.MutPtr.from_raw<u64>(l.to_u64())
@@ -40,37 +54,37 @@ pub fn window_proc(hwnd: u64, kind: u32, w: u64, l: i64) -> i64 {
             if parcel.read_at(0u64) != HAND_OVER || bytes < 4u64 || bytes > 65536u64 { return 0i64 }
             let from = std.ffi.MutPtr.from_raw<u16>(parcel.read_at(2u64))
             // Zeroed, with room for one more, so it always ends in NUL.
-            let kept = lyne.win.Sys.alloc(0x40u32, bytes + 2u64)
+            let kept = nailmark.win.Sys.alloc(0x40u32, bytes + 2u64)
             let to = std.ffi.MutPtr.from_raw<u16>(kept)
             for i in 0..bytes / 2u64 { to.write_at(i, from.read_at(i)) }
-            let old = lyne.win.Sys.set_slot(hwnd, HANDED, kept)
-            if old != 0u64 { let _ = lyne.win.Sys.free(old) }
-            let _ = lyne.win.Sys.post(hwnd, 0u32, 0u64, 0i64)
+            let old = nailmark.win.Sys.set_slot(hwnd, HANDED, kept)
+            if old != 0u64 { let _ = nailmark.win.Sys.free(old) }
+            let _ = nailmark.win.Sys.post(hwnd, 0u32, 0u64, 0i64)
             return 1i64
         }
         // No title bar: the picture starts at the top. The other edges stay, to size the window by.
-        if kind == 0x0083u32 && lyne.win.Sys.slot(hwnd, OWN) != 0u64 {
+        if kind == 0x0083u32 && nailmark.win.Sys.slot(hwnd, OWN) != 0u64 {
             let r = std.ffi.MutPtr.from_raw<i32>(l.to_u64())
             let left = r.read_at(0u64)
             let top = r.read_at(1u64)
-            let back = lyne.win.Sys.fallback(hwnd, kind, w, l)
+            let back = nailmark.win.Sys.fallback(hwnd, kind, w, l)
             // Filling the screen, its edges are beyond that of the display.
-            r.write_at(1u64, if lyne.win.Sys.maximised(hwnd) != 0i32 { top + r.read_at(0u64) - left } else { top })
+            r.write_at(1u64, if nailmark.win.Sys.maximised(hwnd) != 0i32 { top + r.read_at(0u64) - left } else { top })
             return back
         }
-        if kind == 0x0084u32 && lyne.win.Sys.slot(hwnd, OWN) != 0u64 && (lyne.win.Sys.slot(hwnd, LOOKS) & 0x80000000u64) == 0u64 {
-            let edge = lyne.win.Sys.fallback(hwnd, kind, w, l)
+        if kind == 0x0084u32 && nailmark.win.Sys.slot(hwnd, OWN) != 0u64 && (nailmark.win.Sys.slot(hwnd, LOOKS) & 0x80000000u64) == 0u64 {
+            let edge = nailmark.win.Sys.fallback(hwnd, kind, w, l)
             // The left, right and bottom edges, and their corners.
             if edge == 10i64 || edge == 11i64 || (edge >= 13i64 && edge <= 17i64) { return edge }
-            let at = lyne.win.Spot { x: half(l, false), y: half(l, true) }
-            let _ = lyne.win.Sys.to_client(hwnd, mut at)
-            let r = lyne.win.Rect {}
-            let _ = lyne.win.Sys.client(hwnd, mut r)
-            let k = lyne.win.Sys.slot(hwnd, OWN).to_f32() / 1000.0
+            let at = nailmark.win.Spot { x: half(l, false), y: half(l, true) }
+            let _ = nailmark.win.Sys.to_client(hwnd, mut at)
+            let r = nailmark.win.Rect {}
+            let _ = nailmark.win.Sys.client(hwnd, mut r)
+            let k = nailmark.win.Sys.slot(hwnd, OWN).to_f32() / 1000.0
             let x = at.x.to_f32()
             let y = at.y.to_f32()
             let wide = r.right.to_f32()
-            let filled = lyne.win.Sys.maximised(hwnd) != 0i32
+            let filled = nailmark.win.Sys.maximised(hwnd) != 0i32
             if !filled && y < 5.0 * k { return if x < 12.0 * k { 13i64 } else if x > wide - 12.0 * k { 14i64 } else { 12i64 } }
             let control = board.control_at(x, y, wide, k, filled)
             if control != 0u64 { return control.to_i64() }
@@ -80,45 +94,45 @@ pub fn window_proc(hwnd: u64, kind: u32, w: u64, l: i64) -> i64 {
         if kind == 0x0014u32 { return 1i64 }
         // Keep room for the toolbar: the smallest size is the fourth point of MINMAXINFO.
         if kind == 0x0024u32 {
-            let k = lyne.win.Sys.system_dpi().to_f32() / 96.0
+            let k = window_scale(hwnd)
             let limits = std.ffi.MutPtr.from_raw<i32>(l.to_u64())
-            limits.write_at(6u64, (700.0 * k).to_i32())
+            limits.write_at(6u64, (620.0 * k).to_i32())
             limits.write_at(7u64, (420.0 * k).to_i32())
             return 0i64
         }
         if kind == 0x000Fu32 {
-            let p = lyne.win.Paint {}
-            let dc = lyne.win.Sys.begin_paint(hwnd, mut p)
-            let past_right = p.area.right > lyne.win.Sys.slot(hwnd, WIDTH).to_i32()
-            let past_bottom = p.area.bottom > lyne.win.Sys.slot(hwnd, HEIGHT).to_i32()
+            let p = nailmark.win.Paint {}
+            let dc = nailmark.win.Sys.begin_paint(hwnd, mut p)
+            let past_right = p.area.right > nailmark.win.Sys.slot(hwnd, WIDTH).to_i32()
+            let past_bottom = p.area.bottom > nailmark.win.Sys.slot(hwnd, HEIGHT).to_i32()
             if past_right || past_bottom {
                 // Mid-drag: show blank paper beyond the picture until `main` redraws it.
-                let _ = lyne.win.Sys.brush_color(dc, lyne.win.Sys.slot(hwnd, PAPER).to_u32())
-                let _ = lyne.win.Sys.fill(dc, p.area, lyne.win.Sys.stock(18i32))
+                let _ = nailmark.win.Sys.brush_color(dc, nailmark.win.Sys.slot(hwnd, PAPER).to_u32())
+                let _ = nailmark.win.Sys.fill(dc, p.area, nailmark.win.Sys.stock(18i32))
             }
             show_picture(hwnd, dc)
-            let _ = lyne.win.Sys.end_paint(hwnd, p)
+            let _ = nailmark.win.Sys.end_paint(hwnd, p)
             return 0i64
         }
-        lyne.win.Sys.fallback(hwnd, kind, w, l)
+        nailmark.win.Sys.fallback(hwnd, kind, w, l)
     }
 }
 
 /// Makes the window's picture `w` by `h`, dropping the old one.
-priv fn resize_picture(hwnd: u64, w: i32, h: i32) -> bool needs { lyne.win.Sys } {
-    let picture = lyne.win.Sys.slot(hwnd, PICTURE)
-    let bitmap = lyne.win.Sys.bitmap(picture, lyne.win.Bitmap { width: w, height: -h }, 0u32, 0u64, 0u64, 0u32)
+priv fn resize_picture(hwnd: u64, w: i32, h: i32) -> bool needs { nailmark.win.Sys } {
+    let picture = nailmark.win.Sys.slot(hwnd, PICTURE)
+    let bitmap = nailmark.win.Sys.bitmap(picture, nailmark.win.Bitmap { width: w, height: -h }, 0u32, 0u64, 0u64, 0u32)
     if bitmap == 0u64 { return false }
-    let _ = lyne.win.Sys.delete(lyne.win.Sys.select(picture, bitmap))
-    let _ = lyne.win.Sys.set_slot(hwnd, WIDTH, w.to_u64())
-    let _ = lyne.win.Sys.set_slot(hwnd, HEIGHT, h.to_u64())
+    let _ = nailmark.win.Sys.delete(nailmark.win.Sys.select(picture, bitmap))
+    let _ = nailmark.win.Sys.set_slot(hwnd, WIDTH, w.to_u64())
+    let _ = nailmark.win.Sys.set_slot(hwnd, HEIGHT, h.to_u64())
     true
 }
 
 /// Sends the redrawn blocks to the window's picture, then to the screen.
-priv fn present(hwnd: u64, pixels: Vec<u32>, w: u64, blocks: Vec<ink.Block>) needs { lyne.win.Sys } {
-    let picture = lyne.win.Sys.slot(hwnd, PICTURE)
-    let dc = lyne.win.Sys.dc(hwnd)
+priv fn present(hwnd: u64, pixels: Vec<u32>, w: u64, blocks: Vec<ink.Block>) needs { nailmark.win.Sys } {
+    let picture = nailmark.win.Sys.slot(hwnd, PICTURE)
+    let dc = nailmark.win.Sys.dc(hwnd)
     for i in 0..blocks.len() {
         let at = blocks[i]
         let x = at.x0.to_i32()
@@ -126,21 +140,28 @@ priv fn present(hwnd: u64, pixels: Vec<u32>, w: u64, blocks: Vec<ink.Block>) nee
         let bw = (at.x1 - at.x0).to_i32()
         let bh = (at.y1 - at.y0).to_i32()
         let rows: [u32] = pixels[at.y0 * w..at.y1 * w]
-        let _ = lyne.win.Sys.blit(picture, x, y, bw.to_u32(), bh.to_u32(), x, 0i32, 0u32, bh.to_u32(), rows, lyne.win.Bitmap { width: w.to_i32(), height: -bh }, 0u32)
-        let _ = lyne.win.Sys.copy(dc, x, y, bw, bh, picture, x, y, 0x00CC0020u32)
+        let _ = nailmark.win.Sys.blit(picture, x, y, bw.to_u32(), bh.to_u32(), x, 0i32, 0u32, bh.to_u32(), rows, nailmark.win.Bitmap { width: w.to_i32(), height: -bh }, 0u32)
+        let _ = nailmark.win.Sys.copy(dc, x, y, bw, bh, picture, x, y, 0x00CC0020u32)
     }
-    let _ = lyne.win.Sys.release(hwnd, dc)
+    let _ = nailmark.win.Sys.release(hwnd, dc)
+}
+
+priv fn window_scale(hwnd: u64) -> f32 needs { nailmark.win.Sys } {
+    let dpi = nailmark.win.Sys.window_dpi(hwnd)
+    (if dpi == 0u32 { nailmark.win.Sys.system_dpi() } else { dpi }).to_f32() / 96.0
 }
 
 /// Brings the board, the picture and the screen up to date.
-priv fn refresh(hwnd: u64, mut b: board.Board, mut pixels: Vec<u32>) needs { lyne.win.Sys, std.tasks.Tasks } {
-    let r = lyne.win.Rect {}
-    let _ = lyne.win.Sys.client(hwnd, mut r)
+priv fn refresh(hwnd: u64, mut b: board.Board, mut pixels: Vec<u32>) needs { nailmark.win.Sys, std.tasks.Tasks } {
+    let r = nailmark.win.Rect {}
+    let _ = nailmark.win.Sys.client(hwnd, mut r)
     // A minimised window has no size: keep the last picture.
     if r.right <= 0i32 || r.bottom <= 0i32 { return }
     let w = r.right.to_u64()
     let h = r.bottom.to_u64()
-    if w != lyne.win.Sys.slot(hwnd, WIDTH) || h != lyne.win.Sys.slot(hwnd, HEIGHT) {
+    let k = nailmark.win.Sys.slot(hwnd, OWN).to_f32() / 1000.0
+    if k > 0.0 && k != b.k { b.rescale(k) }
+    if w != nailmark.win.Sys.slot(hwnd, WIDTH) || h != nailmark.win.Sys.slot(hwnd, HEIGHT) {
         if !resize_picture(hwnd, r.right, r.bottom) { return }
         pixels = Vec.filled<u32>(w * h, b.paper())
         b.resize(w.to_f32(), h.to_f32())
@@ -149,21 +170,21 @@ priv fn refresh(hwnd: u64, mut b: board.Board, mut pixels: Vec<u32>) needs { lyn
     if blocks.len() > 0u64 { present(hwnd, pixels, w, blocks) }
     // A fading laser line and a replay move on once per frame, not as fast as they can.
     if b.glowing() || b.playing() {
-        let _ = lyne.win.Sys.flush()
+        let _ = nailmark.win.Sys.flush()
         return
     }
     if blocks.len() == 0u64 { return }
     // Full redraws (panning, zooming) keep pace with the display instead of racing ahead of it.
     // Drawing never waits, so ink reaches the screen as soon as it can.
     let at = blocks[0]
-    if at.x1 - at.x0 == w && at.y1 - at.y0 == h && (b.busy() || b.gliding()) { let _ = lyne.win.Sys.flush() }
+    if at.x1 - at.x0 == w && at.y1 - at.y0 == h && (b.busy() || b.gliding()) { let _ = nailmark.win.Sys.flush() }
 }
 
 /// Matches the title bar and blank paper to a light or dark board.
-priv fn dress(hwnd: u64, b: board.Board) needs { lyne.win.Sys } {
-    let _ = lyne.win.Sys.attribute(hwnd, 20u32, if b.light { 0u32 } else { 1u32 }, 4u32)
+priv fn dress(hwnd: u64, b: board.Board) needs { nailmark.win.Sys } {
+    let _ = nailmark.win.Sys.attribute(hwnd, 20u32, [if b.light { 0u32 } else { 1u32 }], 4u32)
     let p = b.paper()
-    let _ = lyne.win.Sys.set_slot(hwnd, PAPER, (((p & 0xFFu32) << 16u32) | (p & 0xFF00u32) | ((p >> 16u32) & 0xFFu32)).to_u64())
+    let _ = nailmark.win.Sys.set_slot(hwnd, PAPER, (((p & 0xFFu32) << 16u32) | (p & 0xFF00u32) | ((p >> 16u32) & 0xFFu32)).to_u64())
 }
 
 // ---- Fonts ----
@@ -175,18 +196,18 @@ priv struct Fonts { dc: [u64; 7] = [0, 0, 0, 0, 0, 0, 0], palette: Palette = Pal
 /// The size outlines are read at. Bigger keeps more detail.
 priv const EM: f32 = 1000.0
 
-priv fn font(mut f: Fonts, which: u64) -> u64 needs { lyne.win.Sys, std.Unsafe } {
+priv fn font(mut f: Fonts, which: u64) -> u64 needs { nailmark.win.Sys, std.Unsafe } {
     if f.dc[which] == 0u64 {
         let name = match which { 0 => "Segoe Print", 1 => "Segoe UI", 2 => "Segoe UI Symbol", 3 => "Microsoft YaHei UI", 4 => "Yu Gothic UI", 5 => "Malgun Gothic", _ => "Segoe UI Emoji" }
-        let dc = lyne.win.Sys.memory_dc(0u64)
-        let _ = lyne.win.Sys.select(dc, lyne.win.Sys.font(-(EM.to_i32()), 0i32, 0i32, 0i32, if which == 1u64 { 600i32 } else { 400i32 }, 0u32, 0u32, 0u32, 1u32, 0u32, 0u32, 0u32, 0u32, wide(name)))
+        let dc = nailmark.win.Sys.memory_dc(0u64)
+        let _ = nailmark.win.Sys.select(dc, nailmark.win.Sys.font(-(EM.to_i32()), 0i32, 0i32, 0i32, if which == 1u64 { 600i32 } else { 400i32 }, 0u32, 0u32, 0u32, 1u32, 0u32, 0u32, 0u32, 0u32, wide(name)))
         f.dc[which] = dc
     }
     f.dc[which]
 }
 
 /// Makes sure the board can draw `code`.
-priv fn teach(mut b: board.Board, mut f: Fonts, code: u32) needs { lyne.win.Sys, std.Unsafe } {
+priv fn teach(mut b: board.Board, mut f: Fonts, code: u32) needs { nailmark.win.Sys, std.Unsafe } {
     if b.glyphs.contains(code) || code == 10u32 { return }
     let interface = code >= board.INTERFACE
     let c = if interface { code - board.INTERFACE } else { code }
@@ -206,7 +227,7 @@ priv fn teach(mut b: board.Board, mut f: Fonts, code: u32) needs { lyne.win.Sys,
         which = 2u64
         for i in [if interface { 1u64 } else { 0u64 }, 2u64, 3u64, 4u64, 5u64] {
             let index: [u16; 1] = [0]
-            let _ = lyne.win.Sys.glyph_index(font(mut f, i), [c.to_u16()], 1i32, mut index, 1u32)
+            let _ = nailmark.win.Sys.glyph_index(font(mut f, i), [c.to_u16()], 1i32, mut index, 1u32)
             if index[0] != 0xFFFFu16 {
                 which = i
                 break
@@ -214,9 +235,9 @@ priv fn teach(mut b: board.Board, mut f: Fonts, code: u32) needs { lyne.win.Sys,
         }
     }
     let raw = Vec.filled<u8>(65536u64, 0u8)
-    let m = lyne.win.Metrics {}
+    let m = nailmark.win.Metrics {}
     // Unhinted outline (GGO_NATIVE and GGO_UNHINTED).
-    let size = lyne.win.Sys.glyph(font(mut f, which), c, 0x102u32, mut m, 65536u32, mut raw, lyne.win.Matrix {})
+    let size = nailmark.win.Sys.glyph(font(mut f, which), c, 0x102u32, mut m, 65536u32, mut raw, nailmark.win.Matrix {})
     if size == 0xFFFFFFFFu32 { return }
     let g = board.Glyph { wide: m.step_x.to_f32() / EM }
     read_outline(raw[0..size.to_u64()], mut g)
@@ -268,16 +289,16 @@ priv fn read_outline(raw: [u8], mut g: board.Glyph) {
 
 // ---- Clipboard ----
 
-/// The text on the clipboard, as characters lyne can show.
-priv fn clipboard_text(hwnd: u64) -> Vec<u32> needs { lyne.win.Sys, std.Unsafe } {
+/// The text on the clipboard, as characters Nailmark can show.
+priv fn clipboard_text(hwnd: u64) -> Vec<u32> needs { nailmark.win.Sys, std.Unsafe } {
     let out: Vec<u32> = []
-    if lyne.win.Sys.open_clipboard(hwnd) == 0i32 { return out }
-    let memory = lyne.win.Sys.get_clipboard(13u32)
+    if nailmark.win.Sys.open_clipboard(hwnd) == 0i32 { return out }
+    let memory = nailmark.win.Sys.get_clipboard(13u32)
     if memory != 0u64 {
-        let at = lyne.win.Sys.lock(memory)
+        let at = nailmark.win.Sys.lock(memory)
         if at != 0u64 {
             let p = std.ffi.MutPtr.from_raw<u16>(at)
-            let most = std.num.min(lyne.win.Sys.memory_size(memory) / 2u64, 20000u64)
+            let most = std.num.min(nailmark.win.Sys.memory_size(memory) / 2u64, 20000u64)
             let lead = 0u32
             for i in 0..most {
                 let c = p.read_at(i).to_u32()
@@ -285,30 +306,31 @@ priv fn clipboard_text(hwnd: u64) -> Vec<u32> needs { lyne.win.Sys, std.Unsafe }
                 if c == 9u32 { for _ in 0..4u64 { out.push(32u32) } }
                 if c >= 32u32 || c == 10u32 { take_unit(mut out, mut lead, c) }
             }
-            let _ = lyne.win.Sys.unlock(memory)
+            let _ = nailmark.win.Sys.unlock(memory)
         }
     }
-    let _ = lyne.win.Sys.close_clipboard()
+    let _ = nailmark.win.Sys.close_clipboard()
     out
 }
 
 /// Replaces the clipboard with `bytes` of format `format`, filled in by `fill`.
-priv fn offer(hwnd: u64, format: u32, memory: u64) needs { lyne.win.Sys } {
-    if lyne.win.Sys.open_clipboard(hwnd) == 0i32 {
-        let _ = lyne.win.Sys.free(memory)
-        return
+priv fn offer(hwnd: u64, format: u32, memory: u64) -> bool needs { nailmark.win.Sys } {
+    if nailmark.win.Sys.open_clipboard(hwnd) == 0i32 {
+        let _ = nailmark.win.Sys.free(memory)
+        return false
     }
-    let _ = lyne.win.Sys.empty_clipboard()
+    let ok = nailmark.win.Sys.empty_clipboard() != 0i32 && nailmark.win.Sys.put_clipboard(format, memory) != 0u64
     // The clipboard owns the memory from here on, unless it refuses it.
-    if lyne.win.Sys.put_clipboard(format, memory) == 0u64 { let _ = lyne.win.Sys.free(memory) }
-    let _ = lyne.win.Sys.close_clipboard()
+    if !ok { let _ = nailmark.win.Sys.free(memory) }
+    let _ = nailmark.win.Sys.close_clipboard()
+    ok
 }
 
-priv fn copy_text(hwnd: u64, text: Vec<u32>) needs { lyne.win.Sys, std.Unsafe } {
-    if text.len() == 0u64 { return }
-    let memory = lyne.win.Sys.alloc(2u32, text.len() * 4u64 + 2u64)
-    let at = lyne.win.Sys.lock(memory)
-    if at == 0u64 { return }
+priv fn copy_text(hwnd: u64, text: Vec<u32>) -> bool needs { nailmark.win.Sys, std.Unsafe } {
+    if text.len() == 0u64 { return false }
+    let memory = nailmark.win.Sys.alloc(2u32, text.len() * 4u64 + 2u64)
+    let at = nailmark.win.Sys.lock(memory)
+    if at == 0u64 { let _ = nailmark.win.Sys.free(memory); return false }
     let p = std.ffi.MutPtr.from_raw<u16>(at)
     let n = 0u64
     for i in 0..text.len() {
@@ -327,15 +349,15 @@ priv fn copy_text(hwnd: u64, text: Vec<u32>) needs { lyne.win.Sys, std.Unsafe } 
         n += 1u64
     }
     p.write_at(n, 0u16)
-    let _ = lyne.win.Sys.unlock(memory)
+    let _ = nailmark.win.Sys.unlock(memory)
     offer(hwnd, 13u32, memory)
 }
 
 /// Copies a picture of the board, or of what is picked, for pasting into other programs.
-priv fn copy_picture(hwnd: u64, mut b: board.Board) needs { lyne.win.Sys, std.Unsafe, std.tasks.Tasks } {
+priv fn copy_picture(hwnd: u64, mut b: board.Board) needs { nailmark.win.Sys, std.Unsafe, std.tasks.Tasks } {
     let .Some(shot) = b.picture() else { return }
-    let memory = lyne.win.Sys.alloc(2u32, 40u64 + shot.w * shot.h * 4u64)
-    let at = lyne.win.Sys.lock(memory)
+    let memory = nailmark.win.Sys.alloc(2u32, 40u64 + shot.w * shot.h * 4u64)
+    let at = nailmark.win.Sys.lock(memory)
     if at == 0u64 { return }
     let p = std.ffi.MutPtr.from_raw<u32>(at)
     // BITMAPINFOHEADER, with rows from the bottom up, which every program accepts.
@@ -345,8 +367,8 @@ priv fn copy_picture(hwnd: u64, mut b: board.Board) needs { lyne.win.Sys, std.Un
         let row = (shot.h - 1u64 - y) * shot.w
         for x in 0..shot.w { p.write_at(10u64 + y * shot.w + x, shot.pixels[row + x]) }
     }
-    let _ = lyne.win.Sys.unlock(memory)
-    offer(hwnd, 8u32, memory)
+    let _ = nailmark.win.Sys.unlock(memory)
+    let _ = offer(hwnd, 8u32, memory)
 }
 
 // ---- Input ----
@@ -356,7 +378,7 @@ priv fn copy_picture(hwnd: u64, mut b: board.Board) needs { lyne.win.Sys, std.Un
 /// a typed character that comes in two. `found` is set when the last click was among the cards of
 /// all boards or on a link: the second half of a double click there must not land on the board it
 /// opened. `trail` leads back over the links that were followed. `film` is a video being made.
-priv struct Session { dropped: str = "", lead: u32 = 0, fonts: Fonts = Fonts {}, last: board.Trail = board.Trail {}, copied_at: u32 = 0, resting: u64 = 0, found: bool = false, pressed: u64 = 0, words: Words = Words {}, trail: Vec<board.Link> = [], film: Option<lyne.film.Film> = .None }
+priv struct Session { dropped: str = "", lead: u32 = 0, fonts: Fonts = Fonts {}, last: board.Trail = board.Trail {}, copied_at: u32 = 0, resting: u64 = 0, found: bool = false, pressed: u64 = 0, words: Words = Words {}, trail: Vec<board.Link> = [], film: Option<nailmark.film.Film> = .None }
 
 /// The signed 16-bit halves Windows packs mouse positions into.
 priv fn half(l: i64, high: bool) -> i32 {
@@ -366,22 +388,22 @@ priv fn half(l: i64, high: bool) -> i32 {
 
 priv fn point(l: i64) -> board.Pt { board.Pt { x: half(l, false).to_f32(), y: half(l, true).to_f32() } }
 
-priv fn held(code: i32) -> bool needs { lyne.win.Sys } { lyne.win.Sys.key(code) < 0i16 }
+priv fn held(code: i32) -> bool needs { nailmark.win.Sys } { nailmark.win.Sys.key(code) < 0i16 }
 
-priv fn release(mut b: board.Board) needs { lyne.win.Sys } {
-    if b.busy() { let _ = lyne.win.Sys.uncapture() }
+priv fn release(mut b: board.Board) needs { nailmark.win.Sys } {
+    if b.busy() { let _ = nailmark.win.Sys.uncapture() }
     b.up()
 }
 
 /// Follows the mouse to `at`, passing through the positions Windows left out since the last
 /// message, so fast curves stay curves.
-priv fn mouse_moved(mut b: board.Board, mut s: Session, m: lyne.win.Msg) needs { lyne.win.Sys } {
+priv fn mouse_moved(mut b: board.Board, mut s: Session, m: nailmark.win.Msg) needs { nailmark.win.Sys } {
     let at = point(m.l)
     let here = board.Trail { x: m.x, y: m.y, time: m.time }
     if b.busy() {
-        let seen: [lyne.win.Seen; 64] = [lyne.win.Seen {}; 64]
-        let from = lyne.win.Seen { x: m.x & 0xFFFFi32, y: m.y & 0xFFFFi32, time: m.time }
-        let n = lyne.win.Sys.mouse_trail(24u32, from, mut seen, 64i32, 1u32)
+        let seen: [nailmark.win.Seen; 64] = [nailmark.win.Seen {}; 64]
+        let from = nailmark.win.Seen { x: m.x & 0xFFFFi32, y: m.y & 0xFFFFi32, time: m.time }
+        let n = nailmark.win.Sys.mouse_trail(24u32, from, mut seen, 64i32, 1u32)
         if n > 1i32 {
             let trail: Vec<board.Trail> = []
             for i in 0..n.to_u64() { trail.push(board.Trail { x: half(seen[i].x.to_i64(), false), y: half(seen[i].y.to_i64(), false), time: seen[i].time }) }
@@ -401,22 +423,22 @@ priv fn mouse_moved(mut b: board.Board, mut s: Session, m: lyne.win.Msg) needs {
 
 /// Handles a pen directly, for its pressure and every position it reported. Returns false for
 /// touch and mouse, which arrive as mouse messages instead.
-priv fn pen(hwnd: u64, mut b: board.Board, m: lyne.win.Msg) -> bool needs { lyne.win.Sys } {
+priv fn pen(hwnd: u64, mut b: board.Board, m: nailmark.win.Msg) -> bool needs { nailmark.win.Sys } {
     let id = (m.w & 0xFFFFu64).to_u32()
     let kind: [u32; 1] = [0]
-    if lyne.win.Sys.pointer_type(id, mut kind) == 0i32 || kind[0] != 3u32 { return false }
-    let seen: [lyne.win.Pen; 64] = [lyne.win.Pen {}; 64]
+    if nailmark.win.Sys.pointer_type(id, mut kind) == 0i32 || kind[0] != 3u32 { return false }
+    let seen: [nailmark.win.Pen; 64] = [nailmark.win.Pen {}; 64]
     let count: [u32; 1] = [64]
-    if lyne.win.Sys.pen_history(id, mut count, mut seen) == 0i32 { return false }
+    if nailmark.win.Sys.pen_history(id, mut count, mut seen) == 0i32 { return false }
     let i = std.num.min(count[0].to_u64(), 64u64)
     while i > 0u64 {
         i -= 1u64
         let p = seen[i]
         let at = p.at
-        let _ = lyne.win.Sys.to_client(hwnd, mut at)
+        let _ = nailmark.win.Sys.to_client(hwnd, mut at)
         let spot = board.Pt { x: at.x.to_f32(), y: at.y.to_f32() }
         b.now = p.time.to_f64()
-        b.pressure = if (p.mask & 1u32) != 0u32 && p.pressure > 0u32 { p.pressure.to_f32() / 1024.0 } else { 0.5 }
+        b.pressure = if (p.mask & 1u32) != 0u32 { std.num.min(p.pressure, 1024u32).to_f32() / 1024.0 } else { 0.5 }
         if m.kind == 0x0246u32 {
             if i == 0u64 {
                 b.flip((p.pen_flags & 6u32) != 0u32)
@@ -436,28 +458,28 @@ priv fn pen(hwnd: u64, mut b: board.Board, m: lyne.win.Msg) -> bool needs { lyne
 
 /// The mouse on the window's own controls, which Windows reports apart from the rest. Returns false
 /// for the edges and what moves the window, which Windows sees to.
-priv fn control(hwnd: u64, mut b: board.Board, mut s: Session, m: lyne.win.Msg) -> bool needs { lyne.win.Sys } {
+priv fn control(hwnd: u64, mut b: board.Board, mut s: Session, m: nailmark.win.Msg) -> bool needs { nailmark.win.Sys } {
     if m.kind == 0x02A2u32 { b.point_control(0u64); return false }
     let on = m.w == board.MINIMISE || m.w == board.MAXIMISE || m.w == board.CLOSE
     b.point_control(if on { m.w } else { 0u64 })
     if !on { return false }
     if m.kind == 0x00A0u32 {
         // Say when it leaves.
-        let t = lyne.win.Track { flags: 0x12u32, hwnd }
-        let _ = lyne.win.Sys.track(mut t)
+        let t = nailmark.win.Track { flags: 0x12u32, hwnd }
+        let _ = nailmark.win.Sys.track(mut t)
     } else if m.kind == 0x00A2u32 {
         let meant = s.pressed == m.w
         s.pressed = 0u64
         if !meant { return true }
         // As from the window's menu, so Windows does all that goes with it.
-        let what = if m.w == board.MINIMISE { 0xF020u64 } else if m.w == board.CLOSE { 0xF060u64 } else if lyne.win.Sys.maximised(hwnd) != 0i32 { 0xF120u64 } else { 0xF030u64 }
-        let _ = lyne.win.Sys.post(hwnd, 0x0112u32, what, 0i64)
+        let what = if m.w == board.MINIMISE { 0xF020u64 } else if m.w == board.CLOSE { 0xF060u64 } else if nailmark.win.Sys.maximised(hwnd) != 0i32 { 0xF120u64 } else { 0xF030u64 }
+        let _ = nailmark.win.Sys.post(hwnd, 0x0112u32, what, 0i64)
     } else { s.pressed = m.w }
     true
 }
 
 /// Applies one message to the board. Returns whether it was input.
-priv fn input(hwnd: u64, mut b: board.Board, mut s: Session, m: lyne.win.Msg) -> bool needs { lyne.win.Sys, std.Unsafe, std.tasks.Tasks, std.sys.Fs, lyne.codec.Codec } {
+priv fn input(hwnd: u64, mut b: board.Board, mut s: Session, m: nailmark.win.Msg) -> bool needs { nailmark.win.Sys, std.Unsafe, std.tasks.Tasks, std.sys.Fs, nailmark.codec.Codec } {
     b.shift = held(0x10i32)
     b.alt = held(0x12i32)
     b.ctrl = held(0x11i32)
@@ -465,8 +487,8 @@ priv fn input(hwnd: u64, mut b: board.Board, mut s: Session, m: lyne.win.Msg) ->
     if (m.kind == 0x0201u32 || m.kind == 0x0203u32) && b.moves_window(point(m.l)) {
         // Let go of it, and have Windows take the window by it as by a title bar.
         if !b.finding() { b.down(point(m.l), false) }
-        let _ = lyne.win.Sys.uncapture()
-        let _ = lyne.win.Sys.post(hwnd, if m.kind == 0x0201u32 { 0x00A1u32 } else { 0x00A3u32 }, 2u64, (m.x.to_i64() & 0xFFFFi64) | ((m.y.to_i64() & 0xFFFFi64) << 16i64))
+        let _ = nailmark.win.Sys.uncapture()
+        let _ = nailmark.win.Sys.post(hwnd, if m.kind == 0x0201u32 { 0x00A1u32 } else { 0x00A3u32 }, 2u64, (m.x.to_i64() & 0xFFFFi64) | ((m.y.to_i64() & 0xFFFFi64) << 16i64))
         return true
     }
     match m.kind {
@@ -475,8 +497,8 @@ priv fn input(hwnd: u64, mut b: board.Board, mut s: Session, m: lyne.win.Msg) ->
             // The button may have come up while another window had the mouse.
             if b.busy() && (m.w & 0x11u64) == 0u64 { release(mut b) }
             mouse_moved(mut b, mut s, m)
-            let t = lyne.win.Track { hwnd }
-            let _ = lyne.win.Sys.track(mut t)
+            let t = nailmark.win.Track { hwnd }
+            let _ = nailmark.win.Sys.track(mut t)
         }
         0x0201 | 0x0203 | 0x0207 => {
             if m.kind == 0x0203u32 && s.found && !b.finding() { return true }
@@ -485,7 +507,7 @@ priv fn input(hwnd: u64, mut b: board.Board, mut s: Session, m: lyne.win.Msg) ->
             b.now = m.time.to_f64()
             if m.kind == 0x0203u32 { b.double(point(m.l)) } else { b.down(point(m.l), space || m.kind == 0x0207u32) }
             if b.wanted == .Follow { s.found = true }
-            if b.busy() { let _ = lyne.win.Sys.capture(hwnd) }
+            if b.busy() { let _ = nailmark.win.Sys.capture(hwnd) }
         }
         0x0202 => {
             release(mut b)
@@ -502,8 +524,8 @@ priv fn input(hwnd: u64, mut b: board.Board, mut s: Session, m: lyne.win.Msg) ->
         }
         0x02A3 => b.left()
         0x020A => {
-            let at = lyne.win.Spot { x: half(m.l, false), y: half(m.l, true) }
-            let _ = lyne.win.Sys.to_client(hwnd, mut at)
+            let at = nailmark.win.Spot { x: half(m.l, false), y: half(m.l, true) }
+            let _ = nailmark.win.Sys.to_client(hwnd, mut at)
             let delta = half((m.w & 0xFFFFFFFFu64).to_i64(), true).to_f32()
             b.wheel(board.Pt { x: at.x.to_f32(), y: at.y.to_f32() }, delta, (m.w & 4u64) != 0u64, (m.w & 8u64) != 0u64)
         }
@@ -512,12 +534,14 @@ priv fn input(hwnd: u64, mut b: board.Board, mut s: Session, m: lyne.win.Msg) ->
         0x020E => b.wheel(board.Pt { x: 0.0, y: 0.0 }, -half((m.w & 0xFFFFFFFFu64).to_i64(), true).to_f32(), true, false)
         0x0245 | 0x0246 | 0x0247 => { return pen(hwnd, mut b, m) }
         0x0100 => {
+            b.now = m.time.to_f64()
             // Typed characters follow as their own messages.
-            let _ = lyne.win.Sys.translate(m)
+            let _ = nailmark.win.Sys.translate(m)
             let ctrl = held(0x11i32) && !b.alt
             if ctrl && (m.w == 0x43u64 || m.w == 0x58u64 || m.w == 0x56u64) { clipboard_key(hwnd, mut b, mut s, m.w) } else { b.key(m.w, ctrl, b.shift) }
         }
         0x0102 => {
+            b.now = m.time.to_f64()
             let c = (m.w & 0xFFFFu64).to_u32()
             if b.typing() && c >= 32u32 && c != 127u32 {
                 let typed: Vec<u32> = []
@@ -544,40 +568,45 @@ priv fn input(hwnd: u64, mut b: board.Board, mut s: Session, m: lyne.win.Msg) ->
 }
 
 /// Ctrl with C, X or V.
-priv fn clipboard_key(hwnd: u64, mut b: board.Board, mut s: Session, key: u64) needs { lyne.win.Sys, std.Unsafe, std.tasks.Tasks, lyne.codec.Codec, std.sys.Fs } {
+priv fn clipboard_key(hwnd: u64, mut b: board.Board, mut s: Session, key: u64) needs { nailmark.win.Sys, std.Unsafe, std.tasks.Tasks, nailmark.codec.Codec, std.sys.Fs } {
     if key == 0x56u64 {
         // Shapes copied here win until something else is copied elsewhere.
-        if !b.typing() && s.copied_at != 0u32 && s.copied_at == lyne.win.Sys.clipboard_count() {
+        if !b.typing() && s.copied_at != 0u32 && s.copied_at == nailmark.win.Sys.clipboard_count() {
             b.paste()
             return
         }
         let text = clipboard_text(hwnd)
         if !b.typing() && text.len() == 0u64 && paste_photo(hwnd, mut b, mut s) { return }
         for i in 0..text.len() { teach(mut b, mut s.fonts, if b.finding() { board.INTERFACE + text[i] } else { text[i] }) }
-        if b.typing() { b.type_text(text) } else { b.paste_text(text) }
+        if text.len() > 0u64 { if b.typing() { b.insert_text(text) } else { b.paste_text(text) } }
         return
     }
     if b.typing() {
-        copy_text(hwnd, b.selected_text())
-        if key == 0x58u64 && b.selected_text().len() > 0u64 { b.type_text([]) }
+        let selected = b.selected_text()
+        if selected.len() > 0u64 {
+            if copy_text(hwnd, selected) {
+                if key == 0x58u64 { b.type_text([]) }
+            } else { tell(hwnd, "Couldn't copy the text. Your selection is unchanged.") }
+        }
         return
     }
     if b.shift && key == 0x43u64 {
+        read_photos(mut b)
         copy_picture(hwnd, mut b)
         return
     }
     if b.copy_picked() {
-        s.copied_at = lyne.win.Sys.clipboard_count()
+        s.copied_at = nailmark.win.Sys.clipboard_count()
         if key == 0x58u64 { b.cut_picked() }
     }
 }
 
 /// Where the window is now, or `was` once it has closed.
-priv fn place_of(hwnd: u64, was: board.Place) -> board.Place needs { lyne.win.Sys } {
+priv fn place_of(hwnd: u64, was: board.Place) -> board.Place needs { nailmark.win.Sys } {
     // Filling the screen for a talk is not where it belongs.
-    if (lyne.win.Sys.slot(hwnd, LOOKS) & 0x80000000u64) != 0u64 { return was }
-    let p = lyne.win.Placement {}
-    if lyne.win.Sys.placement(hwnd, mut p) == 0i32 { return was }
+    if (nailmark.win.Sys.slot(hwnd, LOOKS) & 0x80000000u64) != 0u64 { return was }
+    let p = nailmark.win.Placement {}
+    if nailmark.win.Sys.placement(hwnd, mut p) == 0i32 { return was }
     // A minimised window keeps the maximised state it will return to.
     let maximised = if p.show == 2u32 { (p.flags & 2u32) != 0u32 } else { p.show == 3u32 }
     board.Place { left: p.normal.left, top: p.normal.top, right: p.normal.right, bottom: p.normal.bottom, maximised }
@@ -585,43 +614,44 @@ priv fn place_of(hwnd: u64, was: board.Place) -> board.Place needs { lyne.win.Sy
 
 /// Two windows would overwrite each other's board, so a second launch brings the first forward,
 /// and has it open `path` unless that is empty. Returns whether this process should carry on.
-priv fn only_one(class: u64, path: str) -> bool needs { lyne.win.Sys, std.Unsafe } {
-    let lock = lyne.win.Sys.mutex(0u64, 1i32, wide("Local\\lyne-board"))
-    if lyne.win.Sys.error() != 183u32 { return true }
-    let other = lyne.win.Sys.find(class, 0u64)
+priv fn only_one(class: u64, path: str) -> bool needs { nailmark.win.Sys, std.Unsafe } {
+    let lock = nailmark.win.Sys.mutex(0u64, 1i32, wide("Local\\nailmark-board"))
+    if nailmark.win.Sys.error() != 183u32 { return true }
+    let other = nailmark.win.Sys.find(class, 0u64)
     if other != 0u64 {
-        if lyne.win.Sys.minimised(other) != 0i32 { let _ = lyne.win.Sys.show(other, 9i32) }
-        let _ = lyne.win.Sys.to_front(other)
+        if nailmark.win.Sys.minimised(other) != 0i32 { let _ = nailmark.win.Sys.show(other, 9i32) }
+        let _ = nailmark.win.Sys.to_front(other)
         if !path.is_empty() {
             let text = wide(path)
             // COPYDATASTRUCT.
-            let parcel = lyne.win.Sys.alloc(0x40u32, 24u64)
+            let parcel = nailmark.win.Sys.alloc(0x40u32, 24u64)
             let words = std.ffi.MutPtr.from_raw<u64>(parcel)
             words.write_at(0u64, HAND_OVER)
             words.write_at(1u64, (wide_length(text) + 1u64) * 2u64)
             words.write_at(2u64, text)
-            let _ = lyne.win.Sys.send(other, 0x004Au32, 0u64, parcel)
+            let _ = nailmark.win.Sys.send(other, 0x004Au32, 0u64, parcel)
         }
         return false
     }
     // The other one is closing: let it finish saving first.
-    let got = lyne.win.Sys.wait(lock, 5000u32)
+    let got = nailmark.win.Sys.wait(lock, 5000u32)
     got == 0u32 || got == 0x80u32
 }
 
 /// The pointers in the order of `Board.pointer`.
-priv fn pointers() -> [u64; 9] needs { lyne.win.Sys } {
+priv fn pointers() -> [u64; 9] needs { nailmark.win.Sys } {
     let out: [u64; 9] = [32512, 32515, 32649, 32646, 32642, 32643, 32644, 32645, 32513]
-    for i in 0..9u64 { out[i] = lyne.win.Sys.cursor(0u64, out[i]) }
+    for i in 0..9u64 { out[i] = nailmark.win.Sys.cursor(0u64, out[i]) }
     out
 }
 
-priv fn run() -> u8 needs { lyne.win.Sys, std.Unsafe, std.tasks.Tasks, std.sys.Fs, std.sys.Env, lyne.codec.Codec } {
-    let _ = lyne.win.Sys.dpi_aware(-4i64)
-    let k = lyne.win.Sys.system_dpi().to_f32() / 96.0
-    let instance = lyne.win.Sys.module(0u64)
-    let name = wide("lyne")
+priv fn run(jobs: std.sync.Channel<SaveJob>, results: std.sync.Channel<bool>) -> u8 needs { nailmark.win.Sys, std.Unsafe, std.tasks.Tasks, std.sys.Fs, std.sys.Env, nailmark.codec.Codec } {
+    let _ = nailmark.win.Sys.dpi_aware(-4i64)
+    let k = nailmark.win.Sys.system_dpi().to_f32() / 96.0
+    let instance = nailmark.win.Sys.module(0u64)
+    let name = wide("Nailmark")
     let given = asked_for()
+    let moving = move_in()
     // `-new` starts a blank board, and `-snip` one with a part of the screen on it.
     let shot: Option<Shot> = .None
     if given == "-snip" {
@@ -636,25 +666,26 @@ priv fn run() -> u8 needs { lyne.win.Sys, std.Unsafe, std.tasks.Tasks, std.sys.F
         given = "-snip"
     }
     let fresh = given == "-new" || given == "-snip"
-    if std.sys.Env.var("LYNE_DATA").is_none() {
+    if std.sys.Env.var("NAILMARK_DATA").is_none() {
         if shot is .Some(s) { let _ = leave_shot(s) }
         if !only_one(name, given) { return 0u8 }
     }
     let cursors = pointers()
-    let atom = lyne.win.Sys.register(lyne.win.Class {
-        style: 8u32, proc: lyne.win.Sys.window_proc(), extra: 0i32, window_extra: 48i32, instance
-        icon: lyne.win.Sys.icon(instance, 1u64), cursor: cursors[0], brush: 0u64, menu: 0u64, name
+    let atom = nailmark.win.Sys.register(nailmark.win.Class {
+        style: 8u32, proc: nailmark.win.Sys.window_proc(), extra: 0i32, window_extra: 48i32, instance
+        icon: nailmark.win.Sys.icon(instance, 1u64), cursor: cursors[0], brush: 0u64, menu: 0u64, name
     })
     if atom == 0u16 { return 2u8 }
     let anywhere = -2147483648i32
-    let hwnd = lyne.win.Sys.create(0x10u32, name, name, 0x00CF0000u32, anywhere, anywhere, (1200.0 * k).to_i32(), (780.0 * k).to_i32(), 0u64, 0u64, instance, 0u64)
+    let hwnd = nailmark.win.Sys.create(0x10u32, name, name, 0x00CF0000u32, anywhere, anywhere, (1200.0 * k).to_i32(), (780.0 * k).to_i32(), 0u64, 0u64, instance, 0u64)
     if hwnd == 0u64 { return 2u8 }
-    let _ = lyne.win.Sys.set_slot(hwnd, OWN, (k * 1000.0).to_u64())
+    k = window_scale(hwnd)
+    let _ = nailmark.win.Sys.set_slot(hwnd, OWN, (k * 1000.0 + 0.5).to_u64())
     // Have Windows ask again how much of the window is its frame.
-    let _ = lyne.win.Sys.move_window(hwnd, 0u64, 0i32, 0i32, 0i32, 0i32, 0x37u32)
+    let _ = nailmark.win.Sys.move_window(hwnd, 0u64, 0i32, 0i32, 0i32, 0i32, 0x37u32)
     // Skip the fade-in animation.
-    let _ = lyne.win.Sys.attribute(hwnd, 3u32, 1u32, 4u32)
-    let _ = lyne.win.Sys.set_slot(hwnd, PICTURE, lyne.win.Sys.memory_dc(0u64))
+    let _ = nailmark.win.Sys.attribute(hwnd, 3u32, [1u32], 4u32)
+    let _ = nailmark.win.Sys.set_slot(hwnd, PICTURE, nailmark.win.Sys.memory_dc(0u64))
     // An Excalidraw file is taken in once the window is up.
     let foreign = has_ending(given, ".excalidraw") || has_ending(given, ".excalidrawlib")
     let (saved, home) = first_board(k, if foreign || fresh { "" } else { given })
@@ -663,32 +694,36 @@ priv fn run() -> u8 needs { lyne.win.Sys, std.Unsafe, std.tasks.Tasks, std.sys.F
     let place = saved.place
     if place.right > place.left && place.bottom > place.top {
         // Windows moves this back on screen if that display is gone.
-        let normal = lyne.win.Rect { left: place.left, top: place.top, right: place.right, bottom: place.bottom }
-        let _ = lyne.win.Sys.set_placement(hwnd, lyne.win.Placement { normal })
+        let normal = nailmark.win.Rect { left: place.left, top: place.top, right: place.right, bottom: place.bottom }
+        let _ = nailmark.win.Sys.set_placement(hwnd, nailmark.win.Placement { normal })
     }
     // Started with a shortcut key, Windows would only bring this window forward the next time that
     // key is pressed. It should do its job again.
-    let _ = lyne.win.Sys.send(hwnd, 0x0032u32, 0u64, 0u64)
+    let _ = nailmark.win.Sys.send(hwnd, 0x0032u32, 0u64, 0u64)
     let session = Session {}
     if fresh {
         let _ = see_to(hwnd, mut b, mut home, mut session.fonts, .New, "", place)
         b.key(0x50u64, false, false)
         if move shot is .Some(s) {
             // The window's size decides how big the picture is shown.
-            let r = lyne.win.Rect {}
-            let _ = lyne.win.Sys.client(hwnd, mut r)
+            let r = nailmark.win.Rect {}
+            let _ = nailmark.win.Sys.client(hwnd, mut r)
             b.resize(r.right.to_f32(), r.bottom.to_f32())
             add_shot(mut b, move s)
-            if folder() is .Some(dir) { let _ = lyne.win.Sys.remove(wide(shot_file(dir))) }
+            if folder() is .Some(dir) { let _ = nailmark.win.Sys.remove(wide(shot_file(dir))) }
         }
     }
     dress(hwnd, b)
     let light = b.light
     let pixels: Vec<u32> = []
+    // SPI_GETCLIENTAREAANIMATION controls decorative motion in the Windows client area.
+    let effects = [1u32]
+    let _ = nailmark.win.Sys.ui_effect(0x1042u32, 0u32, mut effects, 0u32)
+    b.animations = effects[0] != 0u32
     b.dress_window(true, place.maximised)
     // Draw first, then show: the window's very first frame is the finished one.
     refresh(hwnd, mut b, mut pixels)
-    let _ = lyne.win.Sys.show(hwnd, if place.maximised { 3i32 } else { 5i32 })
+    let _ = nailmark.win.Sys.show(hwnd, if place.maximised { 3i32 } else { 5i32 })
     refresh(hwnd, mut b, mut pixels)
     // The interface's letters wait until the window is up, because opening a font takes longer
     // than everything above. Letters on the board came with the save file.
@@ -700,6 +735,13 @@ priv fn run() -> u8 needs { lyne.win.Sys, std.Unsafe, std.tasks.Tasks, std.sys.F
     // A picture of the screen is worth saving right away.
     let kept = if fresh && !b.is_empty() { b.edits - 1u64 } else { b.edits }
     let kept_place = place
+    let kept_view = b.view_edits
+    let writing = ""
+    let sent = kept
+    let sent_view = kept_view
+    let sent_place = place
+    let closing = false
+    let trimmed = kept
     let waiting = false
     // Whether the timer that notices a resting pen is running.
     let watching = false
@@ -712,12 +754,22 @@ priv fn run() -> u8 needs { lyne.win.Sys, std.Unsafe, std.tasks.Tasks, std.sys.F
     if foreign { session.dropped = given.clone() }
     if !given.is_empty() && !foreign && !fresh && home.trouble.is_empty() { let _ = remember(home.dir, home.path) }
     if !home.trouble.is_empty() { tell(hwnd, home.trouble) }
+    if !moving.is_empty() { tell(hwnd, moving) }
+    if !home.dir.is_empty() {
+        let notice = "${home.dir}\\recovery.txt"
+        if (try std.sys.Fs.read_text(notice)).ok() is .Some(path) {
+            tell(hwnd, "The original file couldn't be updated on close. A recovery copy was saved to:\n\n${path}")
+            let p = wide(notice)
+            let _ = nailmark.win.Sys.remove(p)
+            let _ = nailmark.win.Sys.free(p)
+        }
+    }
     // Make sure the loop below runs once for these.
-    if foreign || b.unread().is_some() { let _ = lyne.win.Sys.post(hwnd, 0u32, 0u64, 0i64) }
-    let m = lyne.win.Msg {}
+    if foreign || b.unread().is_some() { let _ = nailmark.win.Sys.post(hwnd, 0u32, 0u64, 0i64) }
+    let m = nailmark.win.Msg {}
     // Whether the window fills the screen, and where it was before.
     let full = false
-    let before = lyne.win.Placement {}
+    let before = nailmark.win.Placement {}
     let running = true
     while running {
         if b.light != light {
@@ -729,24 +781,27 @@ priv fn run() -> u8 needs { lyne.win.Sys, std.Unsafe, std.tasks.Tasks, std.sys.F
             fill_screen(hwnd, full, mut before)
         }
         b.dress_window(true, place.maximised)
-        b.report(if !home.safe { "Autosave is off: the saved board can't be opened" } else if failing { "Couldn't save, trying again" } else { "" })
+        b.report(if !home.safe { "Autosave is off: the saved board can't be opened" } else if home.conflict { "File changed outside Nailmark. Save a copy with Ctrl+Shift+S" } else if failing { "Couldn't save, trying again" } else { "" })
         refresh(hwnd, mut b, mut pixels)
         let due = false
         let more = true
-        if b.next_card().is_some() {
+        if !b.busy() && !b.gliding() && b.unread().is_some() {
+            more = nailmark.win.Sys.peek(mut m, 0u64, 0u32, 0u32, 1u32) != 0i32
+            if !more { read_one(mut b) }
+        } else if b.next_card().is_some() {
             // Read the next board for its card, unless something else is waiting.
-            more = lyne.win.Sys.peek(mut m, 0u64, 0u32, 0u32, 1u32) != 0i32
+            more = nailmark.win.Sys.peek(mut m, 0u64, 0u32, 0u32, 1u32) != 0i32
             if !more { read_card(mut b, mut session.fonts, mut session.words) }
             clock = 0u64
             if !more && b.gliding() { b.step(16.0) }
         } else if session.film.is_some() {
             // Make the next picture of a video, unless something else is waiting.
-            more = lyne.win.Sys.peek(mut m, 0u64, 0u32, 0u32, 1u32) != 0i32
+            more = nailmark.win.Sys.peek(mut m, 0u64, 0u32, 0u32, 1u32) != 0i32
             if !more { film_on(hwnd, mut b, mut session) }
             clock = 0u64
         } else if words_busy(session.words) {
             // Read a piece of a picture or some handwriting, unless something else is waiting.
-            more = lyne.win.Sys.peek(mut m, 0u64, 0u32, 0u32, 1u32) != 0i32
+            more = nailmark.win.Sys.peek(mut m, 0u64, 0u32, 0u32, 1u32) != 0i32
             if !more { study(mut b, mut session.words, mut session.fonts, home.dir) }
             clock = 0u64
             if !more && b.gliding() { b.step(16.0) }
@@ -755,13 +810,14 @@ priv fn run() -> u8 needs { lyne.win.Sys, std.Unsafe, std.tasks.Tasks, std.sys.F
             let now = std.perf.now_ns()
             b.step(if clock == 0u64 { 7.0 } else { (now - clock).to_f32() / 1000000.0 })
             clock = now
-            more = lyne.win.Sys.peek(mut m, 0u64, 0u32, 0u32, 1u32) != 0i32
+            more = nailmark.win.Sys.peek(mut m, 0u64, 0u32, 0u32, 1u32) != 0i32
         } else {
             clock = 0u64
-            if lyne.win.Sys.next(mut m, 0u64, 0u32, 0u32) <= 0i32 { break }
+            if nailmark.win.Sys.next(mut m, 0u64, 0u32, 0u32) <= 0i32 { break }
         }
         // Apply everything that is waiting, then draw once.
         while more {
+            if m.kind == 0x8001u32 { closing = true; break }
             if m.kind == 0x0012u32 {
                 running = false
                 break
@@ -770,26 +826,26 @@ priv fn run() -> u8 needs { lyne.win.Sys, std.Unsafe, std.tasks.Tasks, std.sys.F
                 if m.w == 3u64 {
                     b.rested(m.time.to_f64())
                 } else if m.w == 4u64 {
-                    let _ = lyne.win.Sys.stop_timer(hwnd, 4u64)
+                    let _ = nailmark.win.Sys.stop_timer(hwnd, 4u64)
                     musing = false
                     if b.may_recall() { recall(mut b, home, mut session.fonts) }
                 } else if m.w == 2u64 {
-                    let _ = lyne.win.Sys.stop_timer(hwnd, 2u64)
+                    let _ = nailmark.win.Sys.stop_timer(hwnd, 2u64)
                     session.resting = 0u64
                     b.show_tip()
-                } else {
+                } else if m.w == 1u64 {
                     due = true
                 }
             }
             if !input(hwnd, mut b, mut session, m) {
                 // This message may close the window, after which its place is unknown.
                 place = place_of(hwnd, place)
-                let _ = lyne.win.Sys.translate(m)
-                let _ = lyne.win.Sys.dispatch(m)
+                let _ = nailmark.win.Sys.translate(m)
+                let _ = nailmark.win.Sys.dispatch(m)
             }
-            more = lyne.win.Sys.peek(mut m, 0u64, 0u32, 0u32, 1u32) != 0i32
+            more = nailmark.win.Sys.peek(mut m, 0u64, 0u32, 0u32, 1u32) != 0i32
         }
-        let handed = if running && !b.busy() { lyne.win.Sys.set_slot(hwnd, HANDED, 0u64) } else { 0u64 }
+        let handed = if running && !b.busy() { nailmark.win.Sys.set_slot(hwnd, HANDED, 0u64) } else { 0u64 }
         let path = std.mem.replace(mut session.dropped, "")
         if !path.is_empty() {
             b.settle()
@@ -797,7 +853,7 @@ priv fn run() -> u8 needs { lyne.win.Sys, std.Unsafe, std.tasks.Tasks, std.sys.F
         }
         if handed != 0u64 {
             path = read_wide(handed)
-            let _ = lyne.win.Sys.free(handed)
+            let _ = nailmark.win.Sys.free(handed)
             b.settle()
             b.wanted = .Open
         }
@@ -810,9 +866,38 @@ priv fn run() -> u8 needs { lyne.win.Sys, std.Unsafe, std.tasks.Tasks, std.sys.F
             b.wanted = .New
         }
         if !b.picked_file.is_empty() { path = std.mem.replace(mut b.picked_file, "") }
+        // A board switch or explicit save must never race an older snapshot.
+        if !writing.is_empty() {
+            let result = if closing || !running || b.wanted == .Save || b.wanted == .SaveAs || b.wanted == .New || b.wanted == .Open || b.wanted == .Rename || b.wanted == .Discard || b.wanted == .Follow || b.wanted == .Return { (try results.recv()).ok() } else { results.try_recv().ok() }
+            if result is .Some(ok) {
+                let _ = nailmark.win.Sys.stop_timer(hwnd, 5u64)
+                failing = !ok || !publish(mut home, writing)
+                if !failing { kept = sent; kept_view = sent_view; kept_place = sent_place }
+                writing = ""
+                name_window(hwnd, home, failing)
+            }
+        }
+        if closing {
+            closing = false
+            if b.busy() { release(mut b) }
+            b.settle()
+            let changed = home.pending || b.edits != kept
+            let layout = home.stamp == 0u64 || b.view_edits != kept_view || place != kept_place
+            let safe = !changed
+            if home.safe && (changed || layout) && !home.conflict {
+                if save(mut home, b, place) { safe = true }
+            }
+            if safe || rescue(home, b, place) {
+                let _ = nailmark.win.Sys.close(hwnd)
+                running = false
+            } else {
+                tell(hwnd, "Couldn't save a recovery copy. Your board is still open. Use Ctrl+Shift+S to choose another folder.")
+            }
+        }
         if running && b.wanted != .Nothing {
             let wanted = b.wanted
             b.wanted = .Nothing
+            if wanted == .Film || wanted == .Picture || wanted == .CopyPicture || wanted == .Frames { read_photos(mut b) }
             if wanted == .Film {
                 session.film = start_film(hwnd, mut b, home)
                 wanted = .Nothing
@@ -834,6 +919,7 @@ priv fn run() -> u8 needs { lyne.win.Sys, std.Unsafe, std.tasks.Tasks, std.sys.F
             } else if wanted == .Rename {
                 if rename_board(hwnd, mut b, mut home, place) {
                     kept = b.edits
+                    kept_view = b.view_edits
                     kept_place = place
                     name_window(hwnd, home, false)
                     name_board(mut b, mut session.fonts, home)
@@ -842,17 +928,19 @@ priv fn run() -> u8 needs { lyne.win.Sys, std.Unsafe, std.tasks.Tasks, std.sys.F
             } else if wanted == .Discard {
                 if discard_board(hwnd, mut b, mut home, mut session.fonts, mut session.words, place) {
                     kept = b.edits
+                    kept_view = b.view_edits
                     kept_place = place
                     failing = false
                     name_window(hwnd, home, false)
                     name_board(mut b, mut session.fonts, home)
                 }
             } else if wanted == .Photo { choose_photo(hwnd, mut b) } else if wanted == .Boards || wanted == .Link {
-                show_boards(mut b, home, mut session.fonts, mut session.words, place)
+                show_boards(mut b, home, mut session.fonts, mut session.words)
                 if wanted == .Link { b.show_links() }
             } else if wanted != .Nothing && see_to(hwnd, mut b, mut home, mut session.fonts, wanted, path, place) {
                 // The board on screen and its file agree now.
                 kept = b.edits
+                kept_view = b.view_edits
                 kept_place = place
                 failing = false
                 name_window(hwnd, home, false)
@@ -868,72 +956,89 @@ priv fn run() -> u8 needs { lyne.win.Sys, std.Unsafe, std.tasks.Tasks, std.sys.F
         }
         // Called off, or another board took its place.
         if session.film.is_some() && !b.filming() { end_film(mut session) }
-        read_photos(mut b)
+        if !b.busy() && trimmed != b.edits { b.trim_photos(); trimmed = b.edits }
+        if !b.finding() { session.words.loading = .None }
         if running && words_busy(session.words) && !b.finding() { stop_words(mut session.words, home.dir) }
         // A blank board has room for an old one, once the first moments have passed.
         if running && !musing && b.may_recall() {
             musing = true
-            let _ = lyne.win.Sys.timer(hwnd, 4u64, 700u32, 0u64)
+            let _ = nailmark.win.Sys.timer(hwnd, 4u64, 700u32, 0u64)
         }
         // Notice when the pen comes to rest at the end of a stroke.
         if running && b.resting() != watching {
             watching = !watching
-            if watching { let _ = lyne.win.Sys.timer(hwnd, 3u64, 60u32, 0u64) } else { let _ = lyne.win.Sys.stop_timer(hwnd, 3u64) }
+            if watching { let _ = nailmark.win.Sys.timer(hwnd, 3u64, 60u32, 0u64) } else { let _ = nailmark.win.Sys.stop_timer(hwnd, 3u64) }
         }
         // Explain a button once the mouse has rested on it.
         if running && b.tip_due() != (session.resting != 0u64) {
             if session.resting == 0u64 {
-                session.resting = lyne.win.Sys.timer(hwnd, 2u64, 500u32, 0u64)
+                session.resting = nailmark.win.Sys.timer(hwnd, 2u64, 500u32, 0u64)
             } else {
-                let _ = lyne.win.Sys.stop_timer(hwnd, 2u64)
+                let _ = nailmark.win.Sys.stop_timer(hwnd, 2u64)
                 session.resting = 0u64
             }
         }
         place = place_of(hwnd, place)
-        let unsaved = home.safe && (b.edits != kept || place != kept_place)
+        let unsaved = home.safe && !home.conflict && (home.pending || b.edits != kept)
         if running && unsaved && !waiting {
             waiting = true
             // Bigger boards are saved a little less often.
-            let _ = lyne.win.Sys.timer(hwnd, 1u64, (400u64 + std.num.min(b.shapes.len() / 10u64 + b.photo_bytes() / 5000u64, 4000u64)).to_u32(), 0u64)
+            let _ = nailmark.win.Sys.timer(hwnd, 1u64, (400u64 + std.num.min(b.shapes.len() / 10u64 + b.photo_bytes() / 5000u64, 4000u64)).to_u32(), 0u64)
         }
-        if running && due && !b.busy() && !b.gliding() {
-            if !unsaved || save(home, b, place) {
-                kept = b.edits
-                kept_place = place
+        if running && due && writing.is_empty() && !b.busy() && !b.gliding() {
+            if !unsaved {
                 waiting = false
-                let _ = lyne.win.Sys.stop_timer(hwnd, 1u64)
-                if failing {
-                    failing = false
-                    name_window(hwnd, home, false)
+                let _ = nailmark.win.Sys.stop_timer(hwnd, 1u64)
+            } else {
+                if is_untitled(home, home.path) { let _ = try std.sys.Fs.make_dir_all(home.dir) }
+                writing = staging(home)
+                sent = b.edits
+                sent_view = b.view_edits
+                sent_place = place
+                if jobs.send(SaveJob { path: writing.clone(), snapshot: b.snapshot(), place }).is_ok() {
+                    let _ = nailmark.win.Sys.timer(hwnd, 5u64, 30u32, 0u64)
+                } else {
+                    writing = ""
+                    failing = true
                 }
-            } else if !failing {
-                // The timer keeps running, so this is tried again.
-                failing = true
-                name_window(hwnd, home, true)
             }
         }
+        if !running { break }
         let want = b.pointer(held(0x20i32))
         if want != pointer {
             pointer = want
-            let _ = lyne.win.Sys.set_class(hwnd, -12i32, cursors[want])
-            let _ = lyne.win.Sys.set_cursor(cursors[want])
+            let _ = nailmark.win.Sys.set_class(hwnd, -12i32, cursors[want])
+            let _ = nailmark.win.Sys.set_cursor(cursors[want])
         }
     }
     end_film(mut session)
-    // The window is already gone, so nobody waits for this last save.
-    if home.safe && (b.edits != kept || place != kept_place) {
-        let saved = false
-        for _ in 0..20u64 {
-            saved = save(home, b, place)
-            if saved { break }
-            lyne.win.Sys.sleep(100u32)
-        }
-        // Its own file is out of reach, perhaps on a drive that was unplugged.
-        if !saved && !is_untitled(home, home.path) { rescue(home, b, place) }
-    }
     0u8
 }
 
+priv struct SaveJob { path: str, snapshot: board.Board, place: board.Place }
+
+priv fn writer(jobs: std.sync.Channel<SaveJob>, results: std.sync.Channel<bool>) needs { std.sys.Fs } {
+    while true {
+        let .Ok(job) = try jobs.recv() else { break }
+        let bytes = board.encode(job.snapshot, job.place)
+        let ok = (try std.sys.Fs.write_atomic(job.path, bytes.view_of())).is_ok()
+        if results.send(ok).is_err() { break }
+    }
+}
+
 pub fn main() -> u8 {
-    provide { lyne.win.Sys, lyne.codec.Codec, std.Unsafe, std.tasks.PoolTasks, std.sys.Host } { run() }
+    provide { nailmark.win.Sys, nailmark.codec.Codec, std.Unsafe, std.tasks.PoolTasks, std.sys.Host } {
+        let jobs = std.sync.Channel.new<SaveJob>(1u64)
+        let results = std.sync.Channel.new<bool>(1u64)
+        let code = 0u8
+        scope {
+            let task = fork { writer(jobs, results) }
+            code = run(jobs, results)
+            std.sync.Channel.close(jobs)
+            std.tasks.Task.join_ok(move task)
+        }
+        std.sync.Channel.release(move jobs)
+        std.sync.Channel.release(move results)
+        code
+    }
 }

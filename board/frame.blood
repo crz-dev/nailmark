@@ -76,7 +76,7 @@ priv fn frame_at(b: Board, p: Pt) -> Option<u64> {
     .None
 }
 
-/// The number at the end of a name lyne gave a frame, or 0.
+/// The number at the end of a name Nailmark gave a frame, or 0.
 priv fn frame_number(text: Vec<u32>) -> u32 {
     let start = "Frame "
     if text.len() <= start.len() || text.len() > 12u64 { return 0u32 }
@@ -122,7 +122,7 @@ priv fn writing_area(s: Shape) -> Area {
 /// Whether frames may be named soon, so the letters for that should be taught.
 pub fn Board.framing(b: Board) -> bool { b.tool == Tool.Draw { kind: .Frame } || picked_count(b) > 0u64 }
 
-/// The letters lyne names frames with.
+/// The letters Nailmark names frames with.
 pub const FRAME_LETTERS: str = "Frame 0123456789"
 
 // ---- Saving each by itself ----

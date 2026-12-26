@@ -1,5 +1,5 @@
 /// Pictures from files, the clipboard and other programs, read by the decoders Windows has.
-namespace lyne.codec
+namespace nailmark.codec
 
 pub extern service Codec {
     fn start(reserved: u64, how: u32) -> i32 = "CoInitializeEx";
@@ -19,17 +19,17 @@ pub extern service Codec {
 pub struct Pixels { w: u64, h: u64, pixels: Vec<u32> }
 
 /// Lets go of a COM object: `Release` is third in the table every one starts with.
-priv fn drop_it(object: u64) needs { lyne.win.Sys, std.Unsafe } {
+priv fn drop_it(object: u64) needs { nailmark.win.Sys, std.Unsafe } {
     if object == 0u64 { return }
     let table = std.ffi.MutPtr.from_raw<u64>(object).read()
-    let _ = lyne.win.Sys.call(std.ffi.MutPtr.from_raw<u64>(table).read_at(2u64), object, 0u32, 0u64, 0i64)
+    let _ = nailmark.win.Sys.call(std.ffi.MutPtr.from_raw<u64>(table).read_at(2u64), object, 0u32, 0u64, 0i64)
 }
 
 /// The most pixels a picture is taken in with. Bigger ones are halved until they fit.
 priv const MOST: u64 = 16000000
 
 /// Reads any kind of picture Windows knows, turned the way its camera says. `.None` if it can't.
-pub fn read(bytes: [u8]) -> Option<Pixels> needs { Codec, lyne.win.Sys, std.Unsafe } {
+pub fn read(bytes: [u8]) -> Option<Pixels> needs { Codec, nailmark.win.Sys, std.Unsafe } {
     if bytes.len() < 8u64 || bytes.len() > 0x7FFFFFFFu64 { return .None }
     // Harmless if it was done before.
     let _ = Codec.start(0u64, 2u32)
@@ -72,13 +72,13 @@ priv fn pixels_of(source: u64, turn: u64) -> Option<Pixels> needs { Codec } {
 }
 
 /// How a camera was held, from 1 to 8 as EXIF numbers it; 1 if the picture doesn't say.
-priv fn turn_of(frame: u64) -> u64 needs { Codec, lyne.win.Sys, std.Unsafe } {
+priv fn turn_of(frame: u64) -> u64 needs { Codec, nailmark.win.Sys, std.Unsafe } {
     let notes: [u64; 1] = [0]
     if Codec.notes(frame, mut notes) < 0i32 { return 1u64 }
     // PROPVARIANT: its type, then its value.
     let value: [u64; 3] = [0, 0, 0]
     let turn = 1u64
-    let ok = Codec.note(notes[0], lyne.wide("/app1/ifd/{ushort=274}"), mut value) >= 0i32
+    let ok = Codec.note(notes[0], nailmark.wide("/app1/ifd/{ushort=274}"), mut value) >= 0i32
     if ok && (value[0] & 0xFFFFu64) == 18u64 { turn = value[1] & 0xFFFFu64 }
     drop_it(notes[0])
     if turn >= 1u64 && turn <= 8u64 { turn } else { 1u64 }

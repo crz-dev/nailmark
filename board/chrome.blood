@@ -1,4 +1,4 @@
-/// The window's own controls. lyne has no title bar: a small bar at the top right minimises, fills
+/// The window's own controls. Nailmark has no title bar: a small bar at the top right minimises, fills
 /// the screen and closes, and the window is moved by its grip, by the edge above the bars or by any
 /// part of a bar that isn't a button.
 namespace board
@@ -18,11 +18,11 @@ priv const TO_END: u64 = 113
 /// from the right edge of the window.
 pub const BRIM: f32 = 14.0
 priv const GRIP_WIDE: f32 = 18.0
-priv const CONTROL: f32 = 36.0
+priv const CONTROL: f32 = CORNER_BUTTON
 priv const CLOSE_INK: u32 = 0xFFD93A3F
 
 priv fn window_bar(b: Board) -> Bar {
-    let bar = Bar { x: 0.0, y: BRIM * b.k, tall: 38.0, wide: CONTROL, ids: [GRIP, TO_BAR, TO_FULL, TO_END].to_vec() }
+    let bar = Bar { x: 0.0, y: BRIM * b.k, wide: CONTROL, ids: [GRIP, TO_BAR, TO_FULL, TO_END].to_vec() }
     bar.x = b.w - BRIM * b.k - bar_width(bar) * b.k
     bar
 }
@@ -33,7 +33,7 @@ priv fn window_bar(b: Board) -> Bar {
 pub fn control_at(x: f32, y: f32, w: f32, k: f32, filled: bool) -> u64 {
     let from = w - (BRIM + 6.0 + 3.0 * CONTROL) * k
     let to = if filled { w } else { w - BRIM * k }
-    if x < from || x >= to || y < (if filled { 0.0 } else { BRIM * k }) || y >= (BRIM + 50.0) * k { return 0u64 }
+    if x < from || x >= to || y < (if filled { 0.0 } else { BRIM * k }) || y >= (BRIM + 44.0) * k { return 0u64 }
     let i = ((x - from) / (CONTROL * k)).to_u64()
     if i == 0u64 { MINIMISE } else if i == 1u64 { MAXIMISE } else { CLOSE }
 }

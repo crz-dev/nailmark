@@ -4,13 +4,13 @@ param([string]$Keep)
 $ErrorActionPreference = 'Stop'
 $src = Get-Content "$PSScriptRoot\boards-test.ps1" -Raw
 $from = $src.IndexOf('$src = Get-Content'); $to = $src.IndexOf('try {')
-Invoke-Expression $src.Substring($from, $to - $from).Replace('lyne-boards-', 'lyne-find-').Replace('$PSScriptRoot', $PSScriptRoot)
-function Shoot($name) { if ($Keep) { Start-Sleep -Milliseconds 200; $b = [LyneProbe]::Grab($h); $b.Save("$Keep\$name.png"); $b.Dispose() } }
+Invoke-Expression $src.Substring($from, $to - $from).Replace('nailmark-boards-', 'nailmark-find-').Replace('$PSScriptRoot', $PSScriptRoot)
+function Shoot($name) { if ($Keep) { Start-Sleep -Milliseconds 200; $b = [NailProbe]::Grab($h); $b.Save("$Keep\$name.png"); $b.Dispose() } }
 function Type-Text($s) { foreach ($c in $s.ToCharArray()) { Send 0x102 ([int]$c) 0 0 }; Start-Sleep -Milliseconds 100 }
 function Click($x, $y) { Send 0x201 1 $x $y; Send 0x202 0 $x $y; Start-Sleep -Milliseconds 80 }
 function Wait-For([scriptblock]$is, $ms = 8000) { $t = [Diagnostics.Stopwatch]::StartNew(); while (-not (& $is) -and $t.ElapsedMilliseconds -lt $ms) { Start-Sleep -Milliseconds 40 }; $script:took = $t.ElapsedMilliseconds; [bool](& $is) }
 function Read-Words { if (Test-Path "$data\words.txt") { Get-Content "$data\words.txt" -Raw } else { '' } }
-function Wide { $b = [LyneProbe]::Grab($h); $script:w = $b.Width; $script:tall = $b.Height; $b.Dispose() }
+function Wide { $b = [NailProbe]::Grab($h); $script:w = $b.Width; $script:tall = $b.Height; $b.Dispose() }
 # One-line letters, as strokes on a grid 10 high.
 $script:pens = @{ a = '5,5 3,4.6 1,5.6 .4,7.5 1,9.5 2.6,10 4.4,8.8 5,6 5,5 5,8 5.4,10 6,9.8|6.6'; b = '1,0 1,10 1,6.5 2.6,5 4.4,5.4 5,7.5 4.4,9.6 2.6,10 1,9.2|6'; d = '4.8,5.6 3,4.8 1.1,5.6 .5,7.5 1.1,9.5 3,10 4.8,8.6 5,0 5,10|6.4'
   e = '.6,7.5 4.8,7 4.4,5.4 2.8,4.8 1.2,5.6 .5,7.5 1.2,9.4 3,10 5,9.2|5.8'; k = '1,0 1,10;4.4,5 1.2,7.6 4.8,10|5.8'; l = '1,0 1,10|2.4'; i = '1,5 1,10;1,2.6 1.1,2.9|2.6'; m = '1,5 1,10 1,7 2,5.2 3.2,5.2 3.8,6.6 3.8,10 3.8,7 4.9,5.2 6.2,5.2 6.8,6.6 6.8,10|8.2'
@@ -27,20 +27,20 @@ function Hand($text, $x, $y, $size) {
 function Choose($x, $y, $n, $gaps = 0) { Send 0x204 0 $x $y; Send 0x205 0 $x $y; Start-Sleep -Milliseconds 120; Shoot "menu-$n"; Click ($x + 40) ($y + 22 + 33 * $n + 11 * $gaps) }
 try {
   # Links: a board with a name, then a second one that leads to it.
-  Open-App; $blank = Get-Print; Draw 200 200; Press 2; Answer "$mine\Kitchen.lyne"; $one = Get-Print; Press 0
+  Open-App; $blank = Get-Print; Draw 200 200; Press 2; Answer "$mine\Kitchen.nail"; $one = Get-Print; Press 0
   Choose 500 300 3; Start-Sleep -Milliseconds 700; Shoot choosing; Key 0x0D; Start-Sleep -Milliseconds 300; Key 0x1B; $two = Get-Print; Shoot link
   Check 'a link from an empty spot makes a box' ($two -ne $blank)
   # Its button is just right of the top of the box, which is 150 wide and 76 high.
   $bx = 500 + 77 + 16; $by = 300 - 40 + 10
-  Click $bx $by; Start-Sleep -Milliseconds 400; Check "a click on it opens the other board ($(Title))" ((Title) -eq 'Kitchen - lyne'); Shoot followed
-  $there = Get-Print; Send 0x104 0x25 0 0; Start-Sleep -Milliseconds 400; Check "Alt and Left go back ($(Title))" ((Title) -eq 'lyne' -and (Get-Print) -eq $two)
-  # A new name, given from All boards, and then another folder, which lyne only learns of by opening it.
+  Click $bx $by; Start-Sleep -Milliseconds 400; Check "a click on it opens the other board ($(Title))" ((Title) -eq 'Kitchen - Nailmark'); Shoot followed
+  $there = Get-Print; Send 0x104 0x25 0 0; Start-Sleep -Milliseconds 400; Check "Alt and Left go back ($(Title))" ((Title) -eq 'Nailmark' -and (Get-Print) -eq $two)
+  # A new name, given from All boards, and then another folder, which Nailmark only learns of by opening it.
   Press 3; Start-Sleep -Milliseconds 600; Key 0x27; Key 0x71; Type-Text 'Garden'; Key 0x0D; Start-Sleep -Milliseconds 400; Key 0x1B
-  Click $bx $by; Start-Sleep -Milliseconds 400; Check "it still does under a new name ($(Title))" ((Title) -eq 'Garden - lyne'); Send 0x20B 0x10020 0 0; Start-Sleep -Milliseconds 400
-  Check "the button on the mouse goes back too ($(Title))" ((Title) -eq 'lyne'); Close-App
-  Check 'the link holds no folder' (-not [Text.Encoding]::Unicode.GetString([IO.File]::ReadAllBytes("$data\board.lyne")).Contains('mine') -and [Text.Encoding]::UTF32.GetString([IO.File]::ReadAllBytes("$data\board.lyne")) -notmatch 'mine')
-  Move-Item "$mine\Garden.lyne" "$root\Garden.lyne"; Open-App; Click $bx $by; $said = Read-Message; Check "one that is gone is said to be ($said)" ($said -match "can't be found" -and (Get-Print) -eq $two)
-  Move-Item "$root\Garden.lyne" "$mine\Garden.lyne"; Click $bx $by; Start-Sleep -Milliseconds 400; Check 'and works again once it is back' ((Title) -eq 'Garden - lyne'); Close-App
+  Click $bx $by; Start-Sleep -Milliseconds 400; Check "it still does under a new name ($(Title))" ((Title) -eq 'Garden - Nailmark'); Send 0x20B 0x10020 0 0; Start-Sleep -Milliseconds 400
+  Check "the button on the mouse goes back too ($(Title))" ((Title) -eq 'Nailmark'); Close-App
+  Check 'the link holds no folder' (-not [Text.Encoding]::Unicode.GetString([IO.File]::ReadAllBytes("$data\board.nail")).Contains('mine') -and [Text.Encoding]::UTF32.GetString([IO.File]::ReadAllBytes("$data\board.nail")) -notmatch 'mine')
+  Move-Item "$mine\Garden.nail" "$root\Garden.nail"; Open-App; Click $bx $by; $said = Read-Message; Check "one that is gone is said to be ($said)" ($said -match "can't be found" -and (Get-Print) -eq $two)
+  Move-Item "$root\Garden.nail" "$mine\Garden.nail"; Click $bx $by; Start-Sleep -Milliseconds 400; Check 'and works again once it is back' ((Title) -eq 'Garden - Nailmark'); Close-App
   # Handwriting, and a picture with words in it.
   Remove-Item -Recurse $data; Open-App; Hand 'milk and bread' 200 200 5; Hand 'call the plumber'.Replace('call the ', '') 200 330 5; Start-Sleep -Milliseconds 700; Shoot hand; Press 0
   $pic = [Drawing.Bitmap]::new(520, 200); $g = [Drawing.Graphics]::FromImage($pic); $g.Clear([Drawing.Color]::White); $g.TextRenderingHint = 'ClearTypeGridFit'
@@ -55,13 +55,13 @@ try {
   $p.Refresh(); "memory after reading: {0:n0} MB" -f ($p.PrivateMemorySize64 / 1MB)
   # Read once, then kept. Words of a board that is gone are forgotten.
   $was = (Get-Item "$data\words.txt").LastWriteTimeUtc; Press 3; Start-Sleep -Milliseconds 900; Key 0x1B; Check 'nothing is read twice' ((Get-Item "$data\words.txt").LastWriteTimeUtc -eq $was)
-  Close-App; $gone = @(Get-ChildItem $data -Filter *.lyne | ? { $_.Length -lt 60000 -and $_.Name -eq 'board.lyne' }); Move-Item $gone[0].FullName "$root\aside.lyne"
+  Close-App; $gone = @(Get-ChildItem $data -Filter *.nail | ? { $_.Length -lt 60000 -and $_.Name -eq 'board.nail' }); Move-Item $gone[0].FullName "$root\aside.nail"
   Open-App; Press 3; [void](Wait-For { (Read-Words) -notmatch 'plumber' } 4000); $w = Read-Words; Check 'words of a board that is gone are forgotten' ($w -notmatch 'plumber' -and $w -match 'Invoice'); Key 0x1B
   # An old board comes back to a blank one.
-  Move-Item "$root\aside.lyne" "$data\board-9.lyne"; (Get-Item "$data\board-9.lyne").LastWriteTime = (Get-Date).AddDays(-24)
+  Move-Item "$root\aside.nail" "$data\board-9.nail"; (Get-Item "$data\board-9.nail").LastWriteTime = (Get-Date).AddDays(-24)
   Press 0; $early = Get-Print; Start-Sleep -Milliseconds 1300; $card = Get-Print; Shoot memory; Check 'an old board comes back to a blank one, after a moment' ($early -ne $card)
   Wide; $mx = [int]($w / 2); $my = [math]::Floor($tall / 2) + 120
-  Draw ($mx - 60) $my; Check 'a stroke across it is only a stroke' ((Title) -eq 'lyne' -and (Get-Print) -ne $card); Send 0x100 0x1B 0 0; Send 0x201 1 45 ($tall - 36); Send 0x202 0 45 ($tall - 36); Start-Sleep -Milliseconds 200
+  Draw ($mx - 60) $my; Check 'a stroke across it is only a stroke' ((Title) -eq 'Nailmark' -and (Get-Print) -ne $card); Send 0x100 0x1B 0 0; Send 0x201 1 45 ($tall - 36); Send 0x202 0 45 ($tall - 36); Start-Sleep -Milliseconds 200
   Click $mx $my; Start-Sleep -Milliseconds 500; Check 'and a click opens it' ((Get-Print) -eq $hand); Shoot recalled
   Close-App
 } finally {

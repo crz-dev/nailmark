@@ -10,6 +10,7 @@ pub fn Board.resting(b: Board) -> bool { b.drag == .Draw && b.live.kind == .Pen 
 /// Notes that the pen is at the pixel `p`. A hand never holds it perfectly still.
 priv fn stir(mut b: Board, p: Pt) {
     if apart(p, b.rest_at) <= 3.5 * b.k { return }
+    clear_progress(mut b)
     b.rest_at = p
     b.rest_since = b.now
     b.judged = false
@@ -17,7 +18,21 @@ priv fn stir(mut b: Board, p: Pt) {
 
 /// Tidies the stroke if by `now` the pen has rested long enough and it looks like a shape.
 pub fn Board.rested(mut b: Board, now: f64) {
-    if !b.resting() || now - b.rest_since < REST { return }
+    if !b.resting() { return }
+    let elapsed = now - b.rest_since
+    if elapsed < 150.0 { return }
+    if elapsed < REST {
+        if !b.animations { return }
+        if b.progress == 0.0 && recognised(b.live.pts, 40.0 / b.zoom).is_none() {
+            b.judged = true
+            return
+        }
+        b.progress = ((elapsed - 120.0) / (REST - 120.0)).to_f32()
+        let patch = around(b.rest_at, 19.0 * b.k)
+        touch(mut b, patch)
+        return
+    }
+    clear_progress(mut b)
     // Look only once at each resting place.
     b.judged = true
     let found = Shape {}

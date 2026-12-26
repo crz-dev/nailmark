@@ -1,0 +1,88 @@
+/// Session-only undo and redo for recently visited boards. A saved file's
+/// checksum includes shape order, which the indices in Change depend on.
+namespace board
+
+priv const HISTORY_BUDGET: u64 = 33554432
+priv const RECENT_BOARDS: u64 = 5
+
+priv struct History {
+    id: u64, version: u64, next_id: u32, cost: u64 = 0
+    past: Vec<Step> = [], future: Vec<Step> = [], photos: Vec<Photo> = []
+}
+
+/// Conservative estimates include spare vector capacity and the generated paths.
+priv fn shape_cost(s: Shape) -> u64 {
+    (s.path.len() + s.hatch.len()) * 32u64 + (s.area.len() + s.pts.len()) * 16u64 +
+        s.letters.len() * 24u64 + (s.press.len() + s.text.len() + s.link.name.len()) * 8u64
+}
+
+/// Only contiguous steps nearest to the current state can be replayed safely.
+priv fn keep_steps(mut steps: Vec<Step>, mut h: History, redo: bool) {
+    let saved: Vec<Step> = []
+    while (try steps.pop()).ok() is .Some(step) {
+        let cost = 64u64 + step.changes.len() * 2048u64
+        for change in step.changes {
+            if change.was is .Some(s) { cost += shape_cost(s) }
+            if change.now is .Some(s) { cost += shape_cost(s) }
+        }
+        if h.cost + cost > HISTORY_BUDGET { break }
+        h.cost += cost
+        saved.push(step)
+    }
+    saved.reverse()
+    if redo { h.future = saved } else { h.past = saved }
+}
+
+pub fn Board.has_history(b: Board) -> bool { b.past.len() > 0u64 || b.future.len() > 0u64 }
+
+priv fn park(mut b: Board, version: u64) {
+    if version == 0u64 || b.id == 0u64 || !b.has_history() { return }
+    let h = History { id: b.id, version, next_id: b.next_id }
+    keep_steps(mut b.past, mut h, false)
+    keep_steps(mut b.future, mut h, true)
+    if h.cost == 0u64 { return }
+    // Visible photos come back with the file. Retain only the compressed
+    // sources needed to undo deletions or redo insertions.
+    if b.photos.len() > 0u64 {
+        let needed = Set.new<u32>()
+        history_photos(h.past, mut needed)
+        history_photos(h.future, mut needed)
+        for s in b.shapes { if s.kind == .Image { let _ = needed.remove(s.photo) } }
+        for p in b.photos {
+            if !needed.contains(p.id) { continue }
+            h.cost += 64u64 + p.bytes.len()
+            if h.cost > HISTORY_BUDGET { return }
+            h.photos.push(p.clone())
+        }
+    }
+    let total = h.cost
+    for item in b.recent { total += item.cost }
+    while b.recent.len() >= RECENT_BOARDS || total > HISTORY_BUDGET {
+        total -= b.recent[0].cost
+        let _ = try b.recent.remove(0u64)
+    }
+    b.recent.push(h)
+}
+
+/// Called only after saving the outgoing board and validating the incoming
+/// one. Take the destination out first so it cannot be evicted on the way.
+pub fn Board.turn_saved(mut b: Board, move next: Board, outgoing: u64, incoming: u64) {
+    let fresh = move next
+    let i = b.recent.len()
+    while i > 0u64 {
+        i -= 1u64
+        if b.recent[i].id != fresh.id { continue }
+        let .Ok(h) = try b.recent.remove(i) else { continue }
+        if incoming == 0u64 || h.version != incoming { continue }
+        fresh.past = std.mem.replace(mut h.past, [])
+        fresh.future = std.mem.replace(mut h.future, [])
+        fresh.next_id = std.num.max(fresh.next_id, h.next_id)
+        for p in move h.photos {
+            fresh.photos.push(Photo { id: p.id, bytes: std.mem.replace(mut p.bytes, []) })
+            fresh.images.push(ink.Image {})
+        }
+    }
+    if fresh.id != b.id { park(mut b, outgoing) }
+    fresh.recent = std.mem.replace(mut b.recent, [])
+    b.turn_to(move fresh)
+}

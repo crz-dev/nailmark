@@ -1,10 +1,10 @@
-# Measures lyne's launch time, memory, and idle CPU. Only touches processes it starts itself.
-param([string]$Exe = "$PSScriptRoot\..\build\lyne.exe", [int]$Runs = 15, [string]$Shot = "", [string]$Data = "")
+# Measures Nailmark's launch time, memory, and idle CPU. Only touches processes it starts itself.
+param([string]$Exe = "$PSScriptRoot\..\build\nailmark.exe", [int]$Runs = 15, [string]$Shot = "", [string]$Data = "")
 $ErrorActionPreference = 'Stop'
 Add-Type -AssemblyName System.Drawing
 Add-Type -ReferencedAssemblies System.Drawing.Common,System.Drawing.Primitives,System.Diagnostics.Process,System.ComponentModel.Primitives,System.Collections,System.Runtime,Microsoft.Win32.Primitives,System.Private.Windows.GdiPlus,System.Private.Windows.Core -TypeDefinition @"
 using System; using System.Diagnostics; using System.Drawing; using System.Runtime.InteropServices; using System.Threading;
-public static class LyneProbe {
+public static class NailProbe {
   [StructLayout(LayoutKind.Sequential)] public struct RECT { public int L, T, R, B; }
   delegate bool EnumProc(IntPtr h, IntPtr l);
   [DllImport("user32")] static extern bool EnumWindows(EnumProc p, IntPtr l);
@@ -28,19 +28,19 @@ public static class LyneProbe {
 "@
 $Exe = (Resolve-Path $Exe).Path
 # Keep away from the real saved board. Pass -Data to measure opening a particular one.
-$scratch = Join-Path ([IO.Path]::GetTempPath()) "lyne-measure-$PID"
-$env:LYNE_DATA = if ($Data) { $Data } else { $scratch }
-function Stop-Mine($p, $h) { if (!$p.HasExited) { [void][LyneProbe]::PostMessage($h, 0x10, 0, 0); if (!$p.WaitForExit(2000)) { $p.Kill() ; 'note: had to force-close' } } }
+$scratch = Join-Path ([IO.Path]::GetTempPath()) "nailmark-measure-$PID"
+$env:NAILMARK_DATA = if ($Data) { $Data } else { $scratch }
+function Stop-Mine($p, $h) { if (!$p.HasExited) { [void][NailProbe]::PostMessage($h, 0x10, 0, 0); if (!$p.WaitForExit(2000)) { $p.Kill() ; 'note: had to force-close' } } }
 $vis = @(); $draw = @()
-foreach ($i in 1..$Runs) { $p = $null; $h = [IntPtr]::Zero; $r = [LyneProbe]::Launch($Exe, [ref]$p, [ref]$h); $vis += $r[0]; $draw += $r[1]; Stop-Mine $p $h }
+foreach ($i in 1..$Runs) { $p = $null; $h = [IntPtr]::Zero; $r = [NailProbe]::Launch($Exe, [ref]$p, [ref]$h); $vis += $r[0]; $draw += $r[1]; Stop-Mine $p $h }
 function Show-Stat($n, $a) { $s = $a | Sort-Object; '{0,-16} first {1,6:n0}  median {2,6:n0}  min {3,6:n0}  max {4,6:n0} ms' -f $n, $a[0], $s[[int][math]::Floor($s.Count/2)], $s[0], $s[-1] }
 Show-Stat 'window visible' $vis; Show-Stat 'content drawn' $draw
-$p = $null; $h = [IntPtr]::Zero; [void][LyneProbe]::Launch($Exe, [ref]$p, [ref]$h)
+$p = $null; $h = [IntPtr]::Zero; [void][NailProbe]::Launch($Exe, [ref]$p, [ref]$h)
 function Get-Cores($s) { $p.Refresh(); $a = $p.TotalProcessorTime; $w = [Diagnostics.Stopwatch]::StartNew(); Start-Sleep $s; $p.Refresh(); [math]::Round(($p.TotalProcessorTime - $a).TotalSeconds / $w.Elapsed.TotalSeconds, 2) }
 Start-Sleep 2; "idle, untouched: $(Get-Cores 4) cores"
-foreach ($x in 100,140,180,300) { [void][LyneProbe]::PostMessage($h, 0x200, 0, (($x -shl 16) -bor $x)); Start-Sleep -Milliseconds 60 }
+foreach ($x in 100,140,180,300) { [void][NailProbe]::PostMessage($h, 0x200, 0, (($x -shl 16) -bor $x)); Start-Sleep -Milliseconds 60 }
 Start-Sleep 1; "idle, after mouse moves: $(Get-Cores 4) cores"
 $p.Refresh(); 'working set {0:n1} MB, private bytes {1:n1} MB' -f ($p.WorkingSet64/1MB), ($p.PrivateMemorySize64/1MB)
-if ($Shot) { $b = [LyneProbe]::Grab($h); $b.Save($Shot); $b.Dispose() }
+if ($Shot) { $b = [NailProbe]::Grab($h); $b.Save($Shot); $b.Dispose() }
 Stop-Mine $p $h
 if (Test-Path $scratch) { Remove-Item -Recurse $scratch }

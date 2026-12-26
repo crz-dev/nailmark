@@ -1,12 +1,21 @@
 /// The words read in pictures and handwriting. They are read while all boards are shown, piece by
-/// piece between other things, and kept in `words.txt` in lyne's folder so that each piece is read
+/// piece between other things, and kept in `words.txt` in Nailmark's folder so that each piece is read
 /// only once. Words that are on no board any more are taken out of it again.
-namespace lyne
+namespace nailmark
 
 /// One board being read: its file, the numbers of all its pieces, and those still to be read.
 priv struct Study { path: str, keys: Vec<u64>, sights: Vec<board.Sight> = [], writings: Vec<board.Writing> = [], looking: u64 = 0 }
 
+priv struct CachedCard {
+    path: str, time: u64, size: u64, light: bool, k: f32
+    preview: board.Preview, keys: Vec<u64>, pictures: u64
+}
+
+priv struct Loading { path: str, time: u64, size: u64, card: board.Board }
+
 priv struct Words {
+    loading: Option<Loading> = .None
+    cache: Vec<CachedCard> = []
     loaded: bool = false
     /// The lines found in each piece, parted by tabs.
     known: Map<u64, str> = Map.new<u64, str>()
@@ -18,9 +27,10 @@ priv struct Words {
     study: Option<Study> = .None
     /// Whether every board there is has been looked at, so what isn't `used` can go.
     whole: bool = false
-    reader: lyne.reader.Reader = lyne.reader.idle()
+    reader: nailmark.reader.Reader = nailmark.reader.idle()
 }
 
+/// Still by the old name, so that what was read before is of use.
 priv const WORDS_FIRST: str = "lyne words 1"
 
 priv fn hex_of(v: u64) -> str {
@@ -78,10 +88,8 @@ priv fn lines_known(w: Words, keys: Vec<u64>) -> Vec<str> {
 }
 
 /// The words read on `c` before. If there is something new on it, its file is put down for reading.
-priv fn recalled_words(mut w: Words, c: board.Board, path: str) -> Vec<str> {
-    let keys = keys_of(c)
+priv fn recall_keys(mut w: Words, keys: Vec<u64>, pictures: u64, path: str) -> Vec<str> {
     let new = false
-    let pictures = c.sights().len()
     for i in 0..keys.len() {
         let _ = w.used.insert(keys[i])
         if !w.known.contains(keys[i]) && w.reader.able(i < pictures) { new = true }
@@ -91,8 +99,7 @@ priv fn recalled_words(mut w: Words, c: board.Board, path: str) -> Vec<str> {
 }
 
 priv fn keys_of(c: board.Board) -> Vec<u64> {
-    let keys: Vec<u64> = []
-    for s in c.sights() { keys.push(s.key) }
+    let keys = c.picture_keys()
     for l in c.writings() { keys.push(l.key) }
     keys
 }
@@ -110,12 +117,16 @@ priv fn learn(mut w: Words, key: u64, lines: Vec<str>) {
 }
 
 /// Opens the next board with something new on it.
-priv fn next_study(mut w: Words, k: f32) -> Option<Study> needs { std.sys.Fs } {
+priv fn next_study(mut w: Words, b: board.Board) -> Option<Study> needs { std.sys.Fs } {
     // The latest boards come first.
     let .Some(path) = (try w.queue.remove(0u64)).ok() else { return .None }
+    if b.card_count() > 0u64 && path == b.card_path(0u64) { return study_of(w, b, move path) }
     let .Some(bytes) = (try std.sys.Fs.read(path)).ok() else { return .None }
-    let .Some(saved) = board.decode(bytes, k) else { return .None }
-    let c = saved.board
+    let .Some(saved) = board.decode(bytes, b.k) else { return .None }
+    study_of(w, saved.board, move path)
+}
+
+priv fn study_of(w: Words, c: board.Board, move path: str) -> Option<Study> {
     let s = Study { path, keys: keys_of(c) }
     for sight in move c.sights() { if !w.known.contains(sight.key) { s.sights.push(sight) } }
     for line in move c.writings() { if !w.known.contains(line.key) { s.writings.push(line) } }
@@ -126,10 +137,10 @@ priv fn next_study(mut w: Words, k: f32) -> Option<Study> needs { std.sys.Fs } {
 }
 
 /// Reads one more piece, or waits a moment for the one being read.
-priv fn study(mut b: board.Board, mut w: Words, mut fonts: Fonts, dir: str) needs { lyne.win.Sys, lyne.codec.Codec, std.Unsafe, std.sys.Fs } {
+priv fn study(mut b: board.Board, mut w: Words, mut fonts: Fonts, dir: str) needs { nailmark.win.Sys, nailmark.codec.Codec, std.Unsafe, std.sys.Fs } {
     let .Some(now) = std.mem.replace(mut w.study, .None) else {
         if w.queue.len() > 0u64 {
-            w.study = next_study(mut w, b.k)
+            w.study = next_study(mut w, b)
             b.studying(true)
             return
         }
@@ -142,28 +153,28 @@ priv fn study(mut b: board.Board, mut w: Words, mut fonts: Fonts, dir: str) need
             w.changed = true
         }
         save_words(mut w, dir)
-        lyne.reader.finish(mut w.reader)
+        nailmark.reader.finish(mut w.reader)
         b.studying(false)
         return
     }
     let s = now
     if w.reader.looking() {
-        let lines = lyne.reader.seen(mut w.reader)
+        let lines = nailmark.reader.seen(mut w.reader)
         if lines is .Some(l) { learn(mut w, s.looking, l) } else {
-            let _ = lyne.win.Sys.wait_input(0u32, 0u64, 0i32, 15u32, 0x4FFu32)
+            let _ = nailmark.win.Sys.wait_input(0u32, 0u64, 0i32, 15u32, 0x4FFu32)
         }
         w.study = .Some(s)
         return
     }
     if (try s.writings.pop()).ok() is .Some(line) {
-        if lyne.reader.written(mut w.reader, line) is .Some(words) { learn(mut w, line.key, [board.likely_words(words)].to_vec()) }
+        if nailmark.reader.written(mut w.reader, line) is .Some(words) { learn(mut w, line.key, [board.likely_words(words)].to_vec()) }
         w.study = .Some(s)
         return
     }
     if (try s.sights.pop()).ok() is .Some(sight) {
         s.looking = sight.key
         let started = false
-        if lyne.codec.read(sight.bytes) is .Some(p) { started = lyne.reader.look(mut w.reader, p, sight.crop) }
+        if nailmark.codec.read(sight.bytes) is .Some(p) { started = nailmark.reader.look(mut w.reader, p, sight.crop) }
         // Nothing can be read in this one, now or later.
         if !started && w.reader.able(true) { learn(mut w, sight.key, []) }
         w.study = .Some(s)
@@ -177,11 +188,11 @@ priv fn study(mut b: board.Board, mut w: Words, mut fonts: Fonts, dir: str) need
 }
 
 /// All boards are off the screen: stop reading, and keep what was read so far.
-priv fn stop_words(mut w: Words, dir: str) needs { lyne.win.Sys, std.Unsafe, std.sys.Fs } {
+priv fn stop_words(mut w: Words, dir: str) needs { nailmark.win.Sys, std.Unsafe, std.sys.Fs } {
     if !words_busy(w) { return }
     w.queue.clear()
     w.study = .None
     w.whole = false
     save_words(mut w, dir)
-    lyne.reader.finish(mut w.reader)
+    nailmark.reader.finish(mut w.reader)
 }

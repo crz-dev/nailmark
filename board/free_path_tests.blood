@@ -1,0 +1,43 @@
+namespace board
+
+test "a freehand arrow follows a loop, survives save and undo and can change paths" {
+    let b = fresh()
+    use_tool(mut b, .Arrow)
+    click(mut b, center(button(b, STYLE)))
+    let path = center(button(b, PATHS + 2u64))
+    assert hit(b, path) == PATHS + 2u64
+    click(mut b, path)
+    b.down(at(320.0, 250.0), false)
+    for p in [at(400.0, 180.0), at(490.0, 230.0), at(440.0, 320.0), at(310.0, 310.0), at(320.0, 250.0)] { b.moved(p) }
+    b.up()
+    assert b.shapes.len() == 1u64
+    assert free_path(b.shapes[0]) && !bends(b.shapes[0])
+    assert b.shapes[0].pts.len() == 6u64 && b.shapes[0].bounds.x1 > 450.0
+    assert b.shapes[0].path.len() > 16u64
+    let bytes = encode(b, PLACE)
+    let .Some(saved) = decode(bytes.view_of(), 1.0) else { assert false; return }
+    assert saved.board.style.square == 2u32
+    assert saved.board.shapes[0].pts.len() == 6u64 && free_path(saved.board.shapes[0])
+    b.undo()
+    assert b.shapes.len() == 0u64
+    b.redo()
+    assert b.shapes[0].pts.len() == 6u64
+    pick(mut b, 0u64)
+    press(mut b, PATHS)
+    assert !free_path(b.shapes[0]) && b.shapes[0].pts.len() == 0u64
+    b.undo()
+    assert free_path(b.shapes[0]) && b.shapes[0].pts.len() == 6u64
+}
+
+test "freehand arrow tips stay large at small sample spacing" {
+    let b = fresh()
+    use_tool(mut b, .Arrow)
+    press(mut b, PATHS + 2u64)
+    b.down(at(220.0, 240.0), false)
+    for i in 1..202u64 { b.moved(at(220.0 + i.to_f32(), 240.0)) }
+    b.up()
+    let s = b.shapes[0]
+    assert s.pts.len() < 100u64 && near(s.z.x, 421.0)
+    let tip = s.path[s.path.len() - 1u64]
+    assert tip.x < 412.0 && (tip.y - 240.0).abs() > 4.0
+}

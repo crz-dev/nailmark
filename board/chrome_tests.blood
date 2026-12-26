@@ -2,7 +2,7 @@ namespace board
 
 test "the window's controls are where Windows is told they are, and overlap nothing" {
     for k in [1.0f32, 1.5] {
-        for w in [684.0f32, 1000.0, 2560.0] {
+        for w in [604.0f32, 684.0, 1000.0, 2560.0] {
             let b = Board.new(k)
             b.resize(w * k, 420.0 * k)
             b.dress_window(true, false)
@@ -43,6 +43,30 @@ test "controls light up and go dark again, and trouble shows and goes" {
         for trouble in ["Not saved", ""] {
             b.report(trouble)
             assert stale(mut b, mut px) == 0u64
+        }
+    }
+}
+
+test "the bars in the corners mirror each other" {
+    for k in [1.0f32, 1.5] {
+        let b = Board.new(k)
+        b.resize(1100.0 * k, 770.0 * k)
+        b.dress_window(true, false)
+        for name in ["Plan", "A"] {
+            b.call_it(name)
+            for id in [MENU, TO_END, UNDO, ZOOM_IN] {
+                let found = false
+                for bar in bars(b) {
+                    if !bar.ids.contains(id) { continue }
+                    found = true
+                    let a = bar_area(b, bar)
+                    assert (a.x1 - a.x0 - CORNER * k).abs() < 0.01 && (a.y1 - a.y0 - 44.0 * k).abs() < 0.01
+                    let across = if id == MENU || id == UNDO { a.x0 } else { b.w - a.x1 }
+                    let down = if id == MENU || id == TO_END { a.y0 } else { b.h - a.y1 }
+                    assert (across - BRIM * k).abs() < 0.01 && (down - BRIM * k).abs() < 0.01
+                }
+                assert found
+            }
         }
     }
 }

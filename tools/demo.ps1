@@ -1,18 +1,18 @@
-# Drives a real lyne window with mouse messages, checks the result, and saves a picture of it.
+# Drives a real Nailmark window with mouse messages, checks the result, and saves a picture of it.
 param([string]$Shot = "$PSScriptRoot\..\build\demo.png")
 $ErrorActionPreference = 'Stop'
 $src = Get-Content "$PSScriptRoot\measure.ps1" -Raw
 $from = $src.IndexOf('Add-Type -AssemblyName'); $to = $src.IndexOf('$Exe = (Resolve-Path')
 Invoke-Expression $src.Substring($from, $to - $from)
 # Keep away from the real saved board.
-$env:LYNE_DATA = Join-Path ([IO.Path]::GetTempPath()) "lyne-demo-$PID"
-$p = Start-Process "$PSScriptRoot\..\build\lyne.exe" -PassThru
+$env:NAILMARK_DATA = Join-Path ([IO.Path]::GetTempPath()) "nailmark-demo-$PID"
+$p = Start-Process "$PSScriptRoot\..\build\nailmark.exe" -PassThru
 trap { if ($p -and -not $p.HasExited) { $p.Kill() }; break }
 $h = [IntPtr]::Zero; $sw = [Diagnostics.Stopwatch]::StartNew()
-while ($h -eq [IntPtr]::Zero -and $sw.ElapsedMilliseconds -lt 15000) { $h = [LyneProbe]::Find($p.Id) }
+while ($h -eq [IntPtr]::Zero -and $sw.ElapsedMilliseconds -lt 15000) { $h = [NailProbe]::Find($p.Id) }
 if ($h -eq [IntPtr]::Zero) { throw 'no window' }
 function At($x, $y) { [IntPtr](([int]$y -shl 16) -bor ([int]$x -band 0xFFFF)) }
-function Send($m, $w, $x, $y) { [void][LyneProbe]::PostMessage($h, $m, [IntPtr]$w, (At $x $y)) }
+function Send($m, $w, $x, $y) { [void][NailProbe]::PostMessage($h, $m, [IntPtr]$w, (At $x $y)) }
 function Click($x, $y) { Send 0x201 1 $x $y; Send 0x202 0 $x $y; Start-Sleep -Milliseconds 30 }
 function Stroke([double[]]$xy, [double]$Step = 7) {
   Send 0x201 1 $xy[0] $xy[1]
@@ -26,21 +26,21 @@ function Stroke([double[]]$xy, [double]$Step = 7) {
 # A curve through a function of t from 0 to 1.
 function Curve([scriptblock]$f, [int]$n = 60) { $xy = foreach ($i in 0..$n) { & $f ($i / $n) }; Stroke $xy 1000 }
 function Key([int]$code) { Send 0x100 $code 0 0; Send 0x101 $code 0 0; Start-Sleep -Milliseconds 15 }
-function Write-Text($text) { foreach ($c in $text.ToCharArray()) { if ($c -eq "`n") { Key 13 } else { [void][LyneProbe]::PostMessage($h, 0x102, [IntPtr][int]$c, [IntPtr]0) } }; Start-Sleep -Milliseconds 40 }
+function Write-Text($text) { foreach ($c in $text.ToCharArray()) { if ($c -eq "`n") { Key 13 } else { [void][NailProbe]::PostMessage($h, 0x102, [IntPtr][int]$c, [IntPtr]0) } }; Start-Sleep -Milliseconds 40 }
 function Label($text) { Key 13; Write-Text $text; Key 27 }
 # Chooses a style: 'ink' 0-7, 'size', 'line' or 'fill' 0-2, 'path' 0-1. Shapes and lines have the last three behind a button.
 function Look($what, [int]$n, [bool]$Lined = $true) {
   $x = [math]::Floor(($w - (268 + $(if ($Lined) { 66 } else { 96 }))) / 2) + 6
   if ($what -eq 'ink') { Click ($x + 27 * $n + 13) ($tall - 36); return }
   if (-not $Lined) { Click ($x + 256 + 32 * $n + 16) ($tall - 36); return }
-  $x += 256 + 33; $row = switch ($what) { 'size' { 0 } 'line' { 1 } default { 2 } }; $of = $(if ($what -eq 'path') { 2 } else { 3 })
+  $x += 256 + 33; $row = switch ($what) { 'size' { 0 } 'line' { 1 } default { 2 } }; $of = 3
   Click $x ($tall - 36); Click ($x + 112 - 10 - 38 * ($of - $n) + 19) ($tall - 52 - 14 - 16 - 38 * 3 + 8 + 38 * $row + 19); Click $x ($tall - 36)
 }
 # Picks one of the shapes, from left to right.
-function Shape([int]$n) { Key 0x53; Click ([math]::Floor(($w - 342) / 2) - 76 + 38 * $n + 19) 97 }
-function Shoot($path) { Start-Sleep -Milliseconds 250; $b = [LyneProbe]::Grab($h); $b.Save($path); $b.Dispose() }
+function Shape([int]$n) { Key 0x53; Click ([math]::Floor(($w - 342) / 2) - 76 + 38 * $n + 19) 88 }
+function Shoot($path) { Start-Sleep -Milliseconds 250; $b = [NailProbe]::Grab($h); $b.Save($path); $b.Dispose() }
 Start-Sleep -Milliseconds 400
-$b = [LyneProbe]::Grab($h); $w = $b.Width; $tall = $b.Height; $b.Dispose()
+$b = [NailProbe]::Grab($h); $w = $b.Width; $tall = $b.Height; $b.Dispose()
 Shoot ($Shot -replace '\.png$', '-empty.png')
 # Boxes with labels
 Key 0x52; Look ink 6; Look fill 2
@@ -68,15 +68,15 @@ Key 0x4E; Stroke 650,545,790,665; Write-Text "Ask Sam `u{1F44D}`u{2615}"; Key 27
 Send 0x200 0 600 380
 Shoot $Shot
 # Undo everything from the toolbar, redo it all: the picture must come back exactly.
-$a = [LyneProbe]::Grab($h)
-$undo = 14 + 6 + 17
-1..60 | % { Send 0x201 1 $undo ($tall - 36); Send 0x202 0 $undo ($tall - 36) }; Start-Sleep -Milliseconds 300; $u = [LyneProbe]::Grab($h)
-1..60 | % { Send 0x201 1 ($undo + 34) ($tall - 36); Send 0x202 0 ($undo + 34) ($tall - 36) }; Key 0x1B; Send 0x200 0 600 380; Start-Sleep -Milliseconds 300; $r = [LyneProbe]::Grab($h)
+$a = [NailProbe]::Grab($h)
+$undo = 14 + 6 + 18
+1..60 | % { Send 0x201 1 $undo ($tall - 36); Send 0x202 0 $undo ($tall - 36) }; Start-Sleep -Milliseconds 300; $u = [NailProbe]::Grab($h)
+1..60 | % { Send 0x201 1 ($undo + 36) ($tall - 36); Send 0x202 0 ($undo + 36) ($tall - 36) }; Key 0x1B; Send 0x200 0 600 380; Start-Sleep -Milliseconds 300; $r = [NailProbe]::Grab($h)
 function Compare-Shot($m, $n) { $c = 0; for ($y = 0; $y -lt $m.Height; $y += 2) { for ($x = 0; $x -lt $m.Width; $x += 2) { if ($m.GetPixel($x, $y) -ne $n.GetPixel($x, $y)) { $c++ } } }; $c }
 "undo changed $(Compare-Shot $a $u) sampled pixels; undo + redo left $(Compare-Shot $a $r) different"
 # Picked: a move takes the arrow along.
 Key 0x56; Stroke 610,190,640,215; Send 0x200 0 600 390; Shoot ($Shot -replace '\.png$', '-picked.png')
-Key 0x1B; Click 60 39; Click 90 347; Send 0x200 0 600 390; Shoot ($Shot -replace '\.png$', '-light.png'); Click 60 39; Click 90 347; Send 0x200 0 600 390
+Key 0x1B; Click 60 39; Click 90 341; Send 0x200 0 600 390; Shoot ($Shot -replace '\.png$', '-light.png'); Click 60 39; Click 90 341; Send 0x200 0 600 390
 # Ctrl + wheel, both ways, over the middle of the window, then a plain scroll.
 Add-Type -Name N -Namespace W -MemberDefinition '[StructLayout(LayoutKind.Sequential)] public struct P { public int X, Y; } [DllImport("user32")] public static extern bool ClientToScreen(IntPtr h, ref P p);'
 $q = New-Object W.N+P; $q.X = 590; $q.Y = 480; [void][W.N]::ClientToScreen($h, [ref]$q)
@@ -84,5 +84,5 @@ $q = New-Object W.N+P; $q.X = 590; $q.Y = 480; [void][W.N]::ClientToScreen($h, [
 1..9 | % { Send 0x20A 0xFF880008 $q.X $q.Y }; 1..2 | % { Send 0x20A 0xFF880000 $q.X $q.Y }; Shoot ($Shot -replace '\.png$', '-out.png')
 $a.Dispose(); $u.Dispose(); $r.Dispose()
 $p.Refresh(); 'running {0}, working set {1:n1} MB' -f (-not $p.HasExited), ($p.WorkingSet64 / 1MB)
-[void][LyneProbe]::PostMessage($h, 0x10, 0, 0); if (-not $p.WaitForExit(2000)) { $p.Kill(); 'had to force-close' }; "exit code $($p.ExitCode)"
-if (Test-Path $env:LYNE_DATA) { Remove-Item -Recurse $env:LYNE_DATA }
+[void][NailProbe]::PostMessage($h, 0x10, 0, 0); if (-not $p.WaitForExit(2000)) { $p.Kill(); 'had to force-close' }; "exit code $($p.ExitCode)"
+if (Test-Path $env:NAILMARK_DATA) { Remove-Item -Recurse $env:NAILMARK_DATA }

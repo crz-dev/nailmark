@@ -109,10 +109,37 @@ priv fn hub(count: u64) needs { std.sys.Stdio, std.tasks.Tasks } fails { std.sys
     std.sys.Stdio.write_out("moving a box with ${count} square arrows: median ${times[150] / 1000u64} us, slowest ${times[299] / 1000u64} us\n")?
 }
 
+/// Compare the same photo and camera path with and without an active pan.
+priv fn navigation() needs { std.sys.Stdio, std.tasks.Tasks } fails { std.sys.IoError } {
+    let b = board.Board.new(1.0)
+    b.resize(3440.0, 1440.0)
+    b.add_photo([], Vec.filled<u32>(4000u64 * 3000u64, 0xFF6080A0u32), 4000u64, 3000u64, .None)
+    b.key(0x1Bu64, false, false)
+    let centre = board.Pt { x: 1720.0, y: 720.0 }
+    b.zoom_at(centre, 3.5)
+    let px = Vec.filled<u32>(3440u64 * 1440u64, 0u32)
+    let _ = b.paint(mut px)
+    for active in [false, true] {
+        if active { b.down(centre, true) }
+        let times: Vec<u64> = []
+        for i in 0..120u64 {
+            let t = std.perf.now_ns()
+            b.pan(if i < 60u64 { 12.0 } else { -12.0 }, 0.0)
+            let _ = b.paint(mut px)
+            times.push(std.perf.now_ns() - t)
+        }
+        times.sort()
+        let kind = if active { "preview" } else { "full" }
+        std.sys.Stdio.write_out("photo pan ${kind}: median ${times[60] / 1000u64} us, 95% under ${times[114] / 1000u64} us, slowest ${times[119] / 1000u64} us\n")?
+        if active { b.up(); let _ = b.paint(mut px) }
+    }
+}
+
 pub fn main() needs { std.sys.Stdio } fails { std.sys.IoError } {
     let w = 3440u64
     let h = 1440u64
     provide { std.tasks.PoolTasks } {
+        navigation()?
         for n in [0u64, 1000u64] { stroke(n)? }
         for n in [10u64, 100u64] { hub(n)? }
         for n in [0u64, 100u64, 1000u64, 10000u64] {

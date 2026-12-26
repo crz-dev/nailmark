@@ -3,7 +3,7 @@ param([string]$Keep)
 $ErrorActionPreference = 'Stop'
 $src = Get-Content "$PSScriptRoot\boards-test.ps1" -Raw
 $from = $src.IndexOf('$src = Get-Content'); $to = $src.IndexOf('try {')
-Invoke-Expression $src.Substring($from, $to - $from).Replace('lyne-boards-', 'lyne-photos-').Replace('$PSScriptRoot', $PSScriptRoot)
+Invoke-Expression $src.Substring($from, $to - $from).Replace('nailmark-boards-', 'nailmark-photos-').Replace('$PSScriptRoot', $PSScriptRoot)
 Add-Type -Name Drop -Namespace W -MemberDefinition @'
 [DllImport("kernel32")] static extern IntPtr GlobalAlloc(uint f, IntPtr n);
 [DllImport("kernel32")] static extern IntPtr GlobalLock(IntPtr h);
@@ -14,8 +14,8 @@ public static bool Files(IntPtr to, int x, int y, string[] files) {
   Marshal.WriteInt32(p, 0, 20); Marshal.WriteInt32(p, 4, x); Marshal.WriteInt32(p, 8, y); Marshal.WriteInt32(p, 16, 1);
   Marshal.Copy(s.ToCharArray(), 0, p + 20, s.Length); GlobalUnlock(h); return PostMessage(to, 0x233, h, IntPtr.Zero); }
 '@
-function Shoot($name) { if ($Keep) { Start-Sleep -Milliseconds 200; $b = [LyneProbe]::Grab($h); $b.Save("$Keep\$name.png"); $b.Dispose() } }
-function Pixel($x, $y) { $b = [LyneProbe]::Grab($h); $c = $b.GetPixel($x, $y); $b.Dispose(); '{0},{1},{2}' -f $c.R, $c.G, $c.B }
+function Shoot($name) { if ($Keep) { Start-Sleep -Milliseconds 200; $b = [NailProbe]::Grab($h); $b.Save("$Keep\$name.png"); $b.Dispose() } }
+function Pixel($x, $y) { $b = [NailProbe]::Grab($h); $c = $b.GetPixel($x, $y); $b.Dispose(); '{0},{1},{2}' -f $c.R, $c.G, $c.B }
 function New-Picture($path, $w, $height, $colour, $format) { $b = [Drawing.Bitmap]::new($w, $height); $g = [Drawing.Graphics]::FromImage($b); $g.Clear($colour); $g.Dispose(); $b.Save($path, $format); $b.Dispose() }
 try {
   New-Picture "$mine\blue ünï.png" 300 200 ([Drawing.Color]::FromArgb(20, 90, 230)) ([Drawing.Imaging.ImageFormat]::Png)
@@ -28,7 +28,7 @@ try {
     ',{"id":"i","type":"image","x":200,"y":300,"width":300,"height":200,"angle":0,"fileId":"f","groupIds":[],"isDeleted":false}],"appState":{},"files":{"f":{"id":"f","mimeType":"image/png","dataURL":"data:image/png;base64,' + $png + '"}}}' | Set-Content "$mine\old drawing.excalidraw"
   $before = (Get-FileHash "$mine\old drawing.excalidraw").Hash
 
-  Open-App; $b = [LyneProbe]::Grab($h); $cx = [int]($b.Width / 2); $cy = [int]($b.Height / 2); $b.Dispose(); $paper = Pixel $cx $cy
+  Open-App; $b = [NailProbe]::Grab($h); $cx = [int]($b.Width / 2); $cy = [int]($b.Height / 2); $b.Dispose(); $paper = Pixel $cx $cy
   Send 0x100 0x49 0 0; Answer "$mine\blue ünï.png"
   Check "a chosen picture appears in the middle ($(Pixel $cx $cy))" ((Pixel $cx $cy) -eq '20,90,230')
   Check 'dropping works across programs here' ([W.Drop]::Files($h, 250, 300, @("$mine\green.jpg"))); Start-Sleep -Milliseconds 500
@@ -40,7 +40,7 @@ try {
   Check "both are back at the next launch, without any input ($(Pixel $cx $cy))" ((Pixel $cx $cy) -eq '20,90,230' -and (Pixel 250 300) -eq ($c -join ','))
 
   Press 1; Answer "$mine\old drawing.excalidraw"; $seen = Get-Print; $n = $lit; Shoot import
-  Check "an Excalidraw file opens as a new board ($(Names))" ($n -gt 300 -and (Names) -eq 'board-2.lyne board.lyne current.txt' -and (Title) -eq 'lyne')
+  Check "an Excalidraw file opens as a new board ($(Names))" ($n -gt 300 -and (Names) -eq 'board-2.nail board.nail current.txt' -and (Title) -eq 'Nailmark')
   Check 'and is itself unchanged' ((Get-FileHash "$mine\old drawing.excalidraw").Hash -eq $before)
   Close-App; Remove-Item -Recurse $data; Open-App "$mine\old drawing.excalidraw"; Start-Sleep -Milliseconds 500; [void](Get-Print)
   Check "it can be given at launch, without any input ($lit of $n)" ([math]::Abs($lit - $n) -lt $n * 0.05)

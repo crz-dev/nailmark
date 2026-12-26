@@ -1,0 +1,122 @@
+/// Text editing stays local until the user finishes the label or note.
+namespace board
+
+priv struct Draft { text: Vec<u32>, caret: u64, anchor: u64, style: Style, font: f32 }
+
+priv struct TypingHistory {
+    back: Vec<Draft> = []
+    ahead: Vec<Draft> = []
+    join: bool = false
+    time: f64 = 0.0
+    column: Option<f32> = .None
+}
+
+priv fn can_undo(b: Board) -> bool {
+    if b.editing != 0u32 { b.typing_history.back.len() > 0u64 } else { b.past.len() > 0u64 }
+}
+
+priv fn can_redo(b: Board) -> bool {
+    if b.editing != 0u32 { b.typing_history.ahead.len() > 0u64 } else { b.future.len() > 0u64 }
+}
+
+priv fn interrupt_typing(mut b: Board) {
+    b.typing_history.join = false
+    b.typing_history.column = .None
+}
+
+/// Keep up to 64 checkpoints and about a MiB of UTF-32 per stack. Always
+/// allow undoing the most recent edit, even for a very large paste.
+priv fn stash(mut stack: Vec<Draft>, move d: Draft) {
+    let chars = d.text.len()
+    for item in stack { chars += item.text.len() }
+    while stack.len() > 0u64 && (stack.len() >= 64u64 || chars > 262144u64) {
+        chars -= stack[0].text.len()
+        let _ = try stack.remove(0u64)
+    }
+    stack.push(d)
+}
+
+priv fn remember_text(mut b: Board, i: u64, move previous: Vec<u32>) {
+    let d = Draft { text: previous, caret: b.caret, anchor: b.anchor, style: b.shapes[i].style, font: b.shapes[i].font }
+    stash(mut b.typing_history.back, move d)
+    b.typing_history.ahead.clear()
+    touch_bars(mut b)
+}
+
+priv fn recall_text(mut b: Board, redo: bool) {
+    let .Some(i) = find(b, b.editing) else { return }
+    let entry = if redo { (try b.typing_history.ahead.pop()).ok() } else { (try b.typing_history.back.pop()).ok() }
+    let .Some(d) = move entry else { return }
+    interrupt_typing(mut b)
+    touch_at(mut b, i)
+    let old = std.mem.replace(mut b.shapes[i].text, std.mem.replace(mut d.text, []))
+    let current = Draft { text: old, caret: b.caret, anchor: b.anchor, style: b.shapes[i].style, font: b.shapes[i].font }
+    if redo { stash(mut b.typing_history.back, move current) } else { stash(mut b.typing_history.ahead, move current) }
+    b.caret = d.caret
+    b.anchor = d.anchor
+    b.shapes[i].style = d.style
+    b.shapes[i].font = d.font
+    remake(mut b, i)
+    follow(mut b)
+    touch_bars(mut b)
+    b.edits += 1u64
+}
+
+/// A paste is a separate undo step, even if it is one character.
+pub fn Board.insert_text(mut b: Board, codes: [u32]) {
+    interrupt_typing(mut b)
+    b.type_text(codes)
+    interrupt_typing(mut b)
+}
+
+priv fn blank_char(c: u32) -> bool {
+    c <= 32u32 || c == 0xA0u32 || c == 0x1680u32 || (c >= 0x2000u32 && c <= 0x200Au32) || c == 0x2028u32 || c == 0x2029u32 || c == 0x202Fu32 || c == 0x205Fu32 || c == 0x3000u32
+}
+
+priv fn word_class(c: u32) -> u32 {
+    if blank_char(c) { return 0u32 }
+    if c < 128u32 {
+        if (c >= 48u32 && c <= 57u32) || (c >= 65u32 && c <= 90u32) || (c >= 97u32 && c <= 122u32) || c == 95u32 { return 1u32 }
+        return 2u32
+    }
+    if (c >= 0x2010u32 && c <= 0x206Fu32) || (c >= 0x3001u32 && c <= 0x303Fu32) || c >= 0x1F000u32 { return 2u32 }
+    1u32
+}
+
+priv fn flag_letter(c: u32) -> bool { c >= 0x1F1E6u32 && c <= 0x1F1FFu32 }
+
+/// Boundaries common to navigation, deletion, wrapping and mouse selection.
+/// Combining marks still get their own glyphs when the font provides them.
+priv fn inside_character(text: Vec<u32>, i: u64) -> bool {
+    if i == 0u64 || i >= text.len() { return false }
+    let c = text[i]
+    let before = text[i - 1u64]
+    if c == 10u32 || before == 10u32 { return false }
+    if before == 0x200Du32 || is_joiner(c) { return true }
+    if (c >= 0x300u32 && c <= 0x36Fu32) || (c >= 0x1AB0u32 && c <= 0x1AFFu32) || (c >= 0x1DC0u32 && c <= 0x1DFFu32) || (c >= 0x20D0u32 && c <= 0x20FFu32) || (c >= 0xFE20u32 && c <= 0xFE2Fu32) || (c >= 0xFE00u32 && c <= 0xFE0Fu32) || (c >= 0xE0020u32 && c <= 0xE007Fu32) || (c >= 0xE0100u32 && c <= 0xE01EFu32) { return true }
+    if !flag_letter(c) || !flag_letter(before) { return false }
+    let start = i
+    while start > 0u64 && flag_letter(text[start - 1u64]) { start -= 1u64 }
+    (i - start) % 2u64 == 1u64
+}
+
+priv fn select_word(mut b: Board, i: u64, at: Pt) {
+    let s = b.shapes[i]
+    if s.text.len() == 0u64 { return }
+    let p = turned(at, middle(box_of(s)), -s.turn)
+    let pos = nearest_upright(b, i, p)
+    if pos == s.text.len() || (pos > 0u64 && p.x < s.letters[pos].x) { pos = step_over(s.text, pos, false) }
+    let kind = word_class(s.text[pos])
+    let left = pos
+    let right = step_over(s.text, pos, true)
+    while left > 0u64 {
+        let prev = step_over(s.text, left, false)
+        if s.text[prev] == 10u32 || word_class(s.text[prev]) != kind { break }
+        left = prev
+    }
+    while right < s.text.len() && s.text[right] != 10u32 && word_class(s.text[right]) == kind { right = step_over(s.text, right, true) }
+    interrupt_typing(mut b)
+    b.anchor = left
+    b.caret = right
+    touch_at(mut b, i)
+}

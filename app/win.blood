@@ -1,5 +1,5 @@
-/// The handful of Windows calls lyne makes. Handles are plain machine words.
-namespace lyne.win
+/// The handful of Windows calls Nailmark makes. Handles are plain machine words.
+namespace nailmark.win
 
 @repr(C)
 pub struct Class { style: u32, proc: std.ffi.CFn<fn(u64, u32, u64, i64) -> i64>, extra: i32, window_extra: i32, instance: u64, icon: u64, cursor: u64, brush: u64, menu: u64, name: u64 }
@@ -102,6 +102,7 @@ pub extern service Sys {
     fn move_bytes(to: u64, @ptr from: [u8], count: u64) = "RtlMoveMemory";
     fn move_pixels(to: u64, @ptr from: [u32], count: u64) = "RtlCopyMemory";
     fn replace(from: u64, to: u64, how: u32) -> i32 = "MoveFileExW";
+    fn copy_whole(from: u64, to: u64, only_new: i32) -> i32 = "CopyFileW";
     fn stay_awake(how: u32) -> u32 = "SetThreadExecutionState";
     fn mouse_at(mut p: Spot) -> i32 = "GetCursorPos";
     fn display_at(p: u64, how: u32) -> u64 = "MonitorFromPoint";
@@ -137,17 +138,18 @@ pub extern service Sys {
     fn stock(id: i32) -> u64 = "GetStockObject";
     fn brush_color(dc: u64, color: u32) -> u32 = "SetDCBrushColor";
     fn fill(dc: u64, area: Rect, brush: u64) -> i32 = "FillRect";
-    @c_symbol("lyne_window_proc")
+    @c_symbol("nailmark_window_proc")
     fn window_proc() -> std.ffi.CFn<fn(u64, u32, u64, i64) -> i64>;
     fn module(name: u64) -> u64 = "GetModuleHandleW";
     fn alloc(flags: u32, bytes: u64) -> u64 = "GlobalAlloc";
     fn dpi_aware(context: i64) -> i32 = "SetProcessDpiAwarenessContext";
+    fn window_dpi(hwnd: u64) -> u32 = "GetDpiForWindow";
     fn system_dpi() -> u32 = "GetDpiForSystem";
     fn cursor(instance: u64, id: u64) -> u64 = "LoadCursorW";
     fn register(class: Class) -> u16 = "RegisterClassW";
     fn create(ex: u32, class: u64, title: u64, style: u32, x: i32, y: i32, w: i32, h: i32, parent: u64, menu: u64, instance: u64, data: u64) -> u64 = "CreateWindowExW";
     fn show(hwnd: u64, how: i32) -> i32 = "ShowWindow";
-    fn attribute(hwnd: u64, id: u32, value: u32, size: u32) -> i32 = "DwmSetWindowAttribute";
+    fn attribute(hwnd: u64, id: u32, @ptr value: [u32], size: u32) -> i32 = "DwmSetWindowAttribute";
     fn client(hwnd: u64, mut r: Rect) -> i32 = "GetClientRect";
     fn next(mut m: Msg, hwnd: u64, lo: u32, hi: u32) -> i32 = "GetMessageW";
     fn translate(m: Msg) -> i32 = "TranslateMessage";
@@ -156,6 +158,7 @@ pub extern service Sys {
     fn quit(code: i32) = "PostQuitMessage";
     fn dc(hwnd: u64) -> u64 = "GetDC";
     fn delete_dc(dc: u64) -> i32 = "DeleteDC";
+    fn ui_effect(action: u32, arg: u32, @ptr mut enabled: [u32], flags: u32) -> i32 = "SystemParametersInfoW";
     fn metric(id: i32) -> i32 = "GetSystemMetrics";
     fn read_bitmap(dc: u64, bitmap: u64, start: u32, lines: u32, @ptr mut pixels: [u32], info: Bitmap, usage: u32) -> i32 = "GetDIBits";
     fn close(hwnd: u64) -> i32 = "DestroyWindow";

@@ -35,7 +35,11 @@ pub struct Print { image: u64, u: f32, ux: f32, uy: f32, v: f32, vx: f32, vy: f3
 
 /// Everything on screen, back to front: `coarse` and `dots`, `under`, `panels`, `over`. Panels from
 /// number `low_panels` on, and then marks of `over` from `low_over` on, go on top of all that.
-pub struct Scene { low_panels: u64 = 0xFFFFFFFF, low_over: u64 = 0xFFFFFFFF, coarse: Dots = Dots {}, paper: u32 = 0xFF000000, dots: Dots = Dots {}, segs: Vec<Seg> = [], under: Vec<Mark> = [], panels: Vec<Panel> = [], over: Vec<Mark> = [], images: Vec<Image> = [], prints: Vec<Print> = [] }
+pub struct Scene {
+    /// An opaque, previously rendered canvas during navigation. Overlays still
+    /// render at display resolution. Column and row indices are shared by bands.
+    backdrop: Vec<u32> = [], columns: Vec<u64> = [], offsets: Vec<u64> = []
+    low_panels: u64 = 0xFFFFFFFF, low_over: u64 = 0xFFFFFFFF, coarse: Dots = Dots {}, paper: u32 = 0xFF000000, dots: Dots = Dots {}, segs: Vec<Seg> = [], under: Vec<Mark> = [], panels: Vec<Panel> = [], over: Vec<Mark> = [], images: Vec<Image> = [], prints: Vec<Print> = [] }
 
 /// A block of pixels: columns `x0..x1`, rows `y0..y1`.
 @derive(Copy, Eq, Show)
@@ -362,6 +366,11 @@ pub fn band(mut rows: [u32], w: u64, top: u64, x0: u64, x1: u64, scene: Scene, p
     for y in 0..h {
         let x = y * w + x0
         let end = y * w + x1
+        if scene.backdrop.len() > 0u64 {
+            let row = scene.offsets[top + y]
+            for col in x0..x1 { rows[y * w + col] = scene.backdrop[row + scene.columns[col]] }
+            continue
+        }
         while x + 8u64 <= end {
             std.simd.u32x8.store_slice(paper, mut rows, x)
             x += 8u64

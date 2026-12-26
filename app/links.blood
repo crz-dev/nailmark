@@ -1,10 +1,10 @@
 /// Finding the boards that links lead to, and the old ones worth another look.
-namespace lyne
+namespace nailmark
 
 /// A number no other board has.
-priv fn new_number() -> u64 needs { lyne.win.Sys } {
-    let now = lyne.win.Moment {}
-    lyne.win.Sys.local_now(mut now)
+priv fn new_number() -> u64 needs { nailmark.win.Sys } {
+    let now = nailmark.win.Moment {}
+    nailmark.win.Sys.local_now(mut now)
     let h = 0xCBF29CE484222325u64
     for v in [std.perf.now_ns(), now.ms.to_u64(), now.second.to_u64(), now.minute.to_u64(), now.hour.to_u64(), now.day.to_u64(), now.month.to_u64(), now.year.to_u64()] {
         h = (h ^ v).wrapping_mul(0x100000001B3u64)
@@ -15,7 +15,7 @@ priv fn new_number() -> u64 needs { lyne.win.Sys } {
 
 /// The number of the board in the file `path`, reading no more of it than that takes. 0 if it is
 /// no board.
-priv fn number_of(path: str) -> u64 needs { lyne.win.Sys, std.Unsafe, std.sys.Fs } {
+priv fn number_of(path: str) -> u64 needs { nailmark.win.Sys, std.Unsafe, std.sys.Fs } {
     let .Some(f) = facts_of(path) else { return 0u64 }
     if f.size < 68u64 { return 0u64 }
     try {
@@ -28,11 +28,11 @@ priv fn number_of(path: str) -> u64 needs { lyne.win.Sys, std.Unsafe, std.sys.Fs
 }
 
 /// The file of the board `link` leads to, or "". Files with the name it had come first.
-priv fn find_board(home: Home, link: board.Link) -> str needs { lyne.win.Sys, std.Unsafe, std.sys.Fs } {
+priv fn find_board(home: Home, link: board.Link) -> str needs { nailmark.win.Sys, std.Unsafe, std.sys.Fs } {
     let name = text_of(link.name)
     let paths = board_files(home)
     // One given along with the board on screen lies beside it.
-    if !home.path.is_empty() { paths.push("${home.path[0u64..name_at(home.path)]}${name}.lyne") }
+    if !home.path.is_empty() { for ending in [ENDING, OLD_ENDING] { paths.push("${home.path[0u64..name_at(home.path)]}${name}${ending}") } }
     for same in [true, false] {
         for path in paths { if same_path(name_of(path), name) == same && number_of(path) == link.id { return path.clone() } }
     }
@@ -40,7 +40,7 @@ priv fn find_board(home: Home, link: board.Link) -> str needs { lyne.win.Sys, st
 }
 
 /// Has what is picked, or a new box, lead to the board in the file `path`.
-priv fn link_board(hwnd: u64, mut b: board.Board, mut fonts: Fonts, path: str) needs { lyne.win.Sys, std.Unsafe, std.sys.Fs } {
+priv fn link_board(hwnd: u64, mut b: board.Board, mut fonts: Fonts, path: str) needs { nailmark.win.Sys, std.Unsafe, std.sys.Fs } {
     let id = number_of(path)
     if id == 0u64 { tell(hwnd, "That board can't be read, so nothing can lead to it."); return }
     let title = b.new_name.clone()
@@ -66,7 +66,7 @@ priv fn ago(days: i64) -> str {
 }
 
 /// Offers an old board on a blank one. Which one changes from day to day.
-priv fn recall(mut b: board.Board, home: Home, mut fonts: Fonts) needs { lyne.win.Sys, lyne.codec.Codec, std.Unsafe, std.sys.Fs, std.tasks.Tasks } {
+priv fn recall(mut b: board.Board, home: Home, mut fonts: Fonts) needs { nailmark.win.Sys, nailmark.codec.Codec, std.Unsafe, std.sys.Fs, std.tasks.Tasks } {
     b.recalled()
     let old: Vec<(u64, str, i64)> = []
     for path in board_files(home) {

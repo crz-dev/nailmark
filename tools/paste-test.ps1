@@ -1,4 +1,4 @@
-# Pastes into a real lyne window. It runs in a window station of its own, which has its own
+# Pastes into a real Nailmark window. It runs in a window station of its own, which has its own
 # clipboard, so the one you are using is never touched.
 param([switch]$Inside)
 $ErrorActionPreference = 'Stop'
@@ -34,26 +34,43 @@ public static class Own {
     return Station() + "\\own"; }
   public static string Station() { var s = new StringBuilder(256); GetUserObjectInformationW(GetProcessWindowStation(), 2, s, 512, out _); return s.ToString(); }
   public static int Start(string line, string desktop) { var s = new Startup { desktop = desktop }; s.cb = Marshal.SizeOf(s); if (!CreateProcessW(null, new StringBuilder(line), IntPtr.Zero, IntPtr.Zero, false, 0x08000000, IntPtr.Zero, null, ref s, out Info p)) throw new Exception("start: " + Marshal.GetLastWin32Error()); return p.pid; }
-  public static IntPtr Window(int pid) { var f = IntPtr.Zero; EnumDesktopWindows(IntPtr.Zero, (h, l) => { GetWindowThreadProcessId(h, out uint p); var s = new StringBuilder(99); GetClassNameW(h, s, 99); if (p == pid && s.ToString().StartsWith("lyne")) { f = h; return false; } return true; }, IntPtr.Zero); return f; }
+  public static IntPtr Window(int pid) { var f = IntPtr.Zero; EnumDesktopWindows(IntPtr.Zero, (h, l) => { GetWindowThreadProcessId(h, out uint p); var s = new StringBuilder(99); GetClassNameW(h, s, 99); if (p == pid && s.ToString().StartsWith("Nailmark")) { f = h; return false; } return true; }, IntPtr.Zero); return f; }
   public static void Put(uint format, byte[] bytes, bool first) { for (int i = 0; !OpenClipboard(IntPtr.Zero); i++) { if (i > 50) throw new Exception("clipboard busy"); Thread.Sleep(20); } if (first) EmptyClipboard(); var h = GlobalAlloc(2, (IntPtr)bytes.Length); Marshal.Copy(bytes, 0, GlobalLock(h), bytes.Length); GlobalUnlock(h); if (SetClipboardData(format, h) == IntPtr.Zero) throw new Exception("clipboard"); CloseClipboard(); }
   [DllImport("user32")] static extern IntPtr GetClipboardData(uint f);
   public static string Read() { if (!OpenClipboard(IntPtr.Zero)) return null; var m = GetClipboardData(13); var s = m == IntPtr.Zero ? null : Marshal.PtrToStringUni(GlobalLock(m)); if (m != IntPtr.Zero) GlobalUnlock(m); CloseClipboard(); return s; }
+  public static bool BlockedCut(IntPtr h) {
+    if (!OpenClipboard(IntPtr.Zero)) throw new Exception("clipboard busy");
+    try { WithCtrl(h, 0x58); } finally { CloseClipboard(); }
+    GetWindowThreadProcessId(h, out uint pid);
+    var dialog = IntPtr.Zero;
+    for (int i=0; i<60 && dialog==IntPtr.Zero; i++) { Thread.Sleep(50); EnumDesktopWindows(IntPtr.Zero, (candidate, l) => {
+      GetWindowThreadProcessId(candidate, out uint owner);
+      var name = new StringBuilder(99);
+      GetClassNameW(candidate, name, 99);
+      if (owner == pid && name.ToString() == "#32770") { dialog = candidate; return false; }
+      return true;
+    }, IntPtr.Zero); }
+    if (dialog == IntPtr.Zero || dialog == h) return false;
+    PostMessage(dialog, 0x111, (IntPtr)2, IntPtr.Zero);
+    Thread.Sleep(200);
+    return true;
+  }
   public static void Paste(IntPtr h) { WithCtrl(h, 0x56); }
   public static void WithCtrl(IntPtr h, int key) { var t = GetWindowThreadProcessId(h, out _); var me = GetCurrentThreadId(); AttachThreadInput(me, t, true); var k = new byte[256]; k[0x11] = 0x80; SetKeyboardState(k); PostMessage(h, 0x100, (IntPtr)key, IntPtr.Zero); Thread.Sleep(500); SetKeyboardState(new byte[256]); AttachThreadInput(me, t, false); }
 }
 '@
-$exe = (Resolve-Path "$PSScriptRoot\..\build\lyne.exe").Path
+$exe = (Resolve-Path "$PSScriptRoot\..\build\nailmark.exe").Path
 if (-not $Inside) {
-  $log = Join-Path ([IO.Path]::GetTempPath()) "lyne-paste-$PID.txt"; $desktop = [Own]::Make()
+  $log = Join-Path ([IO.Path]::GetTempPath()) "nailmark-paste-$PID.txt"; $desktop = [Own]::Make()
   $child = Get-Process -Id ([Own]::Start("cmd /d /c `"`"$((Get-Process -Id $PID).Path)`" -NoProfile -File `"$PSCommandPath`" -Inside > `"$log`" 2>&1`"", $desktop))
   [void]$child.Handle; if (-not $child.WaitForExit(60000)) { $child.Kill($true); 'took too long' }
   Get-Content $log; Remove-Item $log; exit $child.ExitCode
 }
-$root = Join-Path ([IO.Path]::GetTempPath()) "lyne-paste-$PID"; [void](New-Item -ItemType Directory $root); $env:LYNE_DATA = "$root\data"
+$root = Join-Path ([IO.Path]::GetTempPath()) "nailmark-paste-$PID"; [void](New-Item -ItemType Directory $root); $env:NAILMARK_DATA = "$root\data"
 $script:failed = 0; $script:out = @(); $script:app = 0
 function Check($name, $ok) { $script:out += '{0}  {1}' -f ($(if ($ok) { 'ok  ' } else { $script:failed++; 'FAIL' })), $name }
 # Every PNG or JPEG kept in the board's file, as "width x height".
-function Get-Photos { $file = "$root\data\board.lyne"; if (-not (Test-Path $file)) { return }; $b = [IO.File]::ReadAllBytes($file)
+function Get-Photos { $file = "$root\data\board.nail"; if (-not (Test-Path $file)) { return }; $b = [IO.File]::ReadAllBytes($file)
   for ($i = 0; $i -lt $b.Length - 24; $i++) { if ($b[$i] -eq 0x89 -and $b[$i+1] -eq 0x50 -and $b[$i+2] -eq 0x4E -and $b[$i+3] -eq 0x47) { '{0}x{1}' -f ($b[$i+18] * 256 + $b[$i+19]), ($b[$i+22] * 256 + $b[$i+23]) } } }
 function New-Png($w, $h) { $p = [Drawing.Bitmap]::new($w, $h); $g = [Drawing.Graphics]::FromImage($p); $g.Clear('Teal'); $g.Dispose(); $s = [IO.MemoryStream]::new(); $p.Save($s, [Drawing.Imaging.ImageFormat]::Png); $p.Dispose(); , $s.ToArray() }
 function Join-Bytes([object[]]$parts) { $s = [IO.MemoryStream]::new(); foreach ($p in $parts) { $s.Write([byte[]]$p, 0, $p.Length) }; , $s.ToArray() }
@@ -79,13 +96,36 @@ try {
     [Own]::Put(13, [Text.Encoding]::Unicode.GetBytes("$words`0"), $true); [Own]::Paste($h); [Own]::Put(13, [Text.Encoding]::Unicode.GetBytes("other`0"), $true)
     [void][Own]::PostMessage($h, 0x100, 0x0D, 0); Start-Sleep -Milliseconds 200; [Own]::WithCtrl($h, 0x43); $back = [Own]::Read(); [void][Own]::PostMessage($h, 0x100, 0x1B, 0)
     Check "emoji can be pasted and copied ($back)" ($back -ceq $words)
+    # Keep the isolated clipboard locked so Cut cannot publish the selection.
+    [void][Own]::PostMessage($h, 0x100, 0x0D, 0)
+    Start-Sleep -Milliseconds 200
+    [Own]::Put(13, [Text.Encoding]::Unicode.GetBytes("sentinel`0"), $true)
+    $warned = [Own]::BlockedCut($h)
+    if (!$warned) { throw 'no clipboard warning' }
+    [Own]::WithCtrl($h, 0x43)
+    Check 'a failed cut warns and leaves the text selected' ($warned -and [Own]::Read() -ceq $words)
+    [void][Own]::PostMessage($h, 0x100, 0x1B, 0)
+    # Replace a selection, then undo without leaving the text editor.
+    [void][Own]::PostMessage($h, 0x100, 0x0D, 0)
+    Start-Sleep -Milliseconds 200
+    [Own]::Put(13, [Text.Encoding]::Unicode.GetBytes("replacement`0"), $true)
+    [Own]::Paste($h)
+    [Own]::WithCtrl($h, 0x5A)
+    [Own]::WithCtrl($h, 0x43)
+    Check 'undo restores the original text and selection' ([Own]::Read() -ceq $words)
+    [Own]::WithCtrl($h, 0x59)
+    [Own]::WithCtrl($h, 0x41)
+    [Own]::Put(13, [Text.Encoding]::Unicode.GetBytes("sentinel`0"), $true)
+    [Own]::WithCtrl($h, 0x43)
+    Check 'redo reapplies the paste inside the editor' ([Own]::Read() -ceq 'replacement')
+    [void][Own]::PostMessage($h, 0x100, 0x1B, 0)
     # The same with the right mouse button: Paste on the board, then Copy on the words.
     function Send($m, $x, $y) { [void][Own]::PostMessage($h, $m, [IntPtr]0, [IntPtr](($y -shl 16) -bor $x)); Start-Sleep -Milliseconds 60 }
     [Own]::Put(13, [Text.Encoding]::Unicode.GetBytes("by menu`0"), $true); Send 0x204 150 150; Send 0x205 150 150; Send 0x201 180 172; Send 0x202 180 172; Start-Sleep -Milliseconds 300
     [Own]::Put(13, [Text.Encoding]::Unicode.GetBytes("other`0"), $true); [void][Own]::PostMessage($h, 0x100, 0x0D, 0); Start-Sleep -Milliseconds 200; [Own]::WithCtrl($h, 0x43); $back = [Own]::Read(); [void][Own]::PostMessage($h, 0x100, 0x1B, 0)
     Check "the right-click menu pastes ($back)" ($back -ceq 'by menu')
     Start-Sleep -Milliseconds 1200; [void][Own]::PostMessage($h, 0x10, 0, 0)
-    Check 'lyne survives it all and closes' ((Get-Process -Id $script:app -ErrorAction Ignore | ForEach-Object { $_.WaitForExit(5000) }) -ne $false)
+    Check 'Nailmark survives it all and closes' ((Get-Process -Id $script:app -ErrorAction Ignore | ForEach-Object { $_.WaitForExit(5000) }) -ne $false)
   $all = @(Get-Photos)
   foreach ($c in ('61x41', 'a picture from a browser'), ('50x30', 'a screenshot'), ('51x31', 'a picture without see-through parts'), ('52x32', 'one with colour masks'), ('70x20', 'a file copied in Explorer')) { Check "pasting $($c[1])" ($all -contains $c[0]) }
   Check "nothing else became a picture ($all)" ($all.Count -eq 5)

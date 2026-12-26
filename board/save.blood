@@ -1,6 +1,6 @@
 /// The save file. All numbers are 32 bits and little-endian:
 ///
-///   "LYNE", version, the board's own number (64 bits), tool, look (1 light, 2 dots, then the
+///   "LYNE" (the first name of Nailmark), version, the board's own number (64 bits), tool, look (1 light, 2 dots, then the
 ///   colour of post-its in the second byte), style, camera x, camera y, zoom,
 ///   window (left, top, right, bottom, maximised), number of glyphs, number of shapes,
 ///   the glyphs, the shapes, number of photos, the photos, then a 64-bit checksum.
@@ -47,6 +47,30 @@ priv fn put_style(mut out: std.bytes.Bytes, s: Style) {
 priv fn put_pt(mut out: std.bytes.Bytes, p: Pt) {
     out.push_u32_le(p.x.to_bits())
     out.push_u32_le(p.y.to_bits())
+}
+
+/// Only the document data crosses to the writer. Render paths, pixel pyramids,
+/// undo history and interface glyphs stay on the window thread.
+pub fn Board.snapshot(b: Board) -> Board {
+    let (cam, zoom) = resting_view(b)
+    let out = Board { id: b.id, tool: resting_tool(b), cam, zoom, light: b.light, dots: b.dots, style: b.style, note_color: b.note_color }
+    let used = Set.new<u32>()
+    for i in 0..b.shapes.len() {
+        let s = b.shapes[i]
+        if s.kind == .Image { let _ = used.insert(s.photo) }
+        for c in s.text {
+            if !out.glyphs.contains(c) {
+                if b.glyphs.get_view(c) is .Some(g) { out.glyphs.insert(c, g.to_owned()) }
+            }
+        }
+        out.shapes.push(Shape {
+            id: s.id, group: s.group, kind: s.kind, style: s.style, seed: s.seed, a: s.a, z: s.z
+            turn: s.turn, bow: s.bow, pts: s.pts.clone(), press: s.press.clone(), text: s.text.clone()
+            font: s.font, photo: s.photo, crop: s.crop, locked: s.locked, from: s.from, to: s.to, link: s.link.clone()
+        })
+    }
+    for i in 0..b.photos.len() { if used.contains(b.photos[i].id) { out.photos.push(b.photos[i].clone()) } }
+    out
 }
 
 pub fn encode(b: Board, place: Place) -> std.bytes.Bytes {
@@ -195,7 +219,7 @@ priv fn next_style(mut r: Reader, bytes: [u8]) -> Style {
         s.color = next(mut r, bytes)
         if !is_custom(s.color) { r.bad = true }
     } else if s.color.to_u64() >= COLORS { r.bad = true }
-    if s.square > 1u32 || s.fill > 2u32 || s.size > 2u32 || s.line > 2u32 { r.bad = true }
+    if s.square > 2u32 || s.fill > 2u32 || s.size > 2u32 || s.line > 2u32 { r.bad = true }
     s
 }
 
@@ -210,7 +234,7 @@ pub fn number_in(first: [u8], last: [u8]) -> u64 {
 }
 
 /// Reads a save file for a display with `k` pixels per interface unit. `.None` if it is damaged,
-/// or was written by a newer lyne.
+/// or was written by a newer Nailmark.
 pub fn decode(bytes: [u8], k: f32) -> Option<Saved> {
     if bytes.len() < 68u64 || bytes.len() % 4u64 != 0u64 { return .None }
     let end = bytes.len() - 8u64

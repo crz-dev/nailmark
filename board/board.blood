@@ -27,13 +27,15 @@ pub struct Board {
     w: f32 = 0.0
     h: f32 = 0.0
     k: f32 = 1.0
-    /// Whether the window has lyne's own controls, whether it fills the screen, and what is wrong
+    /// Whether the window has Nailmark's own controls, whether it fills the screen, and what is wrong
     /// with saving.
     priv own: bool = false
     priv filled: bool = false
     priv trouble: str = ""
     /// Goes up with every change worth saving.
     edits: u64 = 0
+    view_edits: u64 = 0
+    priv motion: Motion = Motion {}
     /// The characters text is drawn with. Those of the interface are stored `INTERFACE` higher.
     glyphs: Map<u32, Glyph> = Map.new<u32, Glyph>()
     /// Photos, and at the same places in `images` their pixels, once they have been read.
@@ -96,8 +98,18 @@ pub struct Board {
     priv rest_at: Pt = Pt {}
     priv rest_since: f64 = 0.0
     priv judged: bool = false
-    /// Once `live` is a tidied shape: the pen's own line, the shape as first recognised, and the
-    /// pixel the pen was held at.
+    priv sampled: Option<Style> = .None
+    priv progress: f32 = 0.0
+    priv preview: u64 = 0
+    priv query: Vec<u32> = []
+    priv command: u64 = 0
+    priv focus: bool = false
+    /// The window opts in after querying the system preference. Off for still renders.
+    animations: bool = false
+    priv tool_ms: f32 = 150.0
+    priv tool_from: f32 = 0.0
+    priv hover_ms: f32 = 80.0
+    /// The pen's original line, the recognised shape, and the pixel where the pen rested.
     priv tidied: bool = false
     priv rough: Shape = Shape {}
     priv tidy: Shape = Shape {}
@@ -119,6 +131,8 @@ pub struct Board {
     /// The shape whose text is being edited (0 for none), and the selected characters.
     priv editing: u32 = 0
     priv fresh: bool = false
+    priv typing_history: TypingHistory = TypingHistory {}
+    priv recent: Vec<History> = []
     priv caret: u64 = 0
     priv anchor: u64 = 0
 
@@ -299,7 +313,13 @@ priv fn ink_to(mut b: Board, at: Pt) {
     let gone = apart(at, last) * px
     if gone < 0.05 { return }
     let was = b.raw_press[n - 1u64]
-    let press = if b.pressure >= 0.0 { was + (b.pressure - was) * 0.5 } else {
+    let press = if b.pressure >= 0.0 {
+        // Smooth pressure in time, independent of the tablet's report rate.
+        // Respond faster across a long gap or on lift, without moving the nib.
+        let ms = limit((b.now - b.clock).to_f32(), 1.0, 32.0)
+        let weight = 1.0 - std.f32.exp(-ms / (if b.pressure < was { 5.0 } else { 8.0 }))
+        was + (limit(b.pressure, 0.0, 1.0) - was) * weight
+    } else {
         // A mouse has no pressure, so let speed stand in for it: slow is heavy, fast is light.
         let took = limit((b.now - b.clock).to_f32(), 0.0, 60.0)
         let speed = if took > 0.0 { gone / b.k / took } else { b.speed }
@@ -321,10 +341,11 @@ priv fn ink_to(mut b: Board, at: Pt) {
     }
     let count = b.raw.len()
     let unit = b.k / px
+    let softness = if b.pressure >= 0.0 { 1.15 + 0.35 * limit(1.0 - gone / (4.0 * b.k), 0.0, 1.0) } else { 1.15 }
     for i in (if count > WIDE + 2u64 { count - WIDE - 2u64 } else { 0u64 })..count {
         let p = b.raw[i]
         let q = averaged(b.raw, i, WIDE, 10.0 * unit)
-        let far = apart(p, q) / (1.15 * unit)
+        let far = apart(p, q) / (softness * unit)
         let part = 1.0 / (1.0 + far * far).sqrt()
         let fresh = Pt { x: p.x + (q.x - p.x) * part, y: p.y + (q.y - p.y) * part }
         if i < b.ironed.len() { b.ironed[i] = fresh } else { b.ironed.push(fresh) }
@@ -366,6 +387,7 @@ priv fn begin(mut b: Board, kind: Kind, at: Pt) {
     b.drag = .Draw
     b.target = 0u32
     b.tidied = false
+    b.progress = 0.0
     b.rest_at = b.mouse
     b.rest_since = b.now
     b.judged = false
@@ -382,6 +404,10 @@ priv fn begin(mut b: Board, kind: Kind, at: Pt) {
     if kind.inked() {
         b.live.style.line = 0u32
         ink_down(mut b, at)
+    }
+    if free_path(b.live) {
+        b.live.pts.push(at)
+        b.live.press.push(0.5)
     }
     if kind == .Arrow {
         b.live.from = bind_at(b, at, 0u32)
@@ -423,7 +449,26 @@ priv fn extend(mut b: Board, at: Pt) {
     }
     let was = cover(b, b.live)
     touch(mut b, was)
-    if b.live.kind.straight() {
+    if free_path(b.live) {
+        // Keep the last point under the cursor and discard subpixel jitter.
+        let n = b.live.pts.len()
+        if n > 1u64 && apart(b.live.pts[n - 2u64], b.live.pts[n - 1u64]) * b.zoom < 3.0 {
+            b.live.pts[n - 1u64] = at
+        } else {
+            b.live.pts.push(at)
+            b.live.press.push(0.5)
+        }
+        b.live.z = at
+        if b.live.kind == .Arrow {
+            let to = bind_at(b, at, b.live.from.id)
+            b.live.to = to
+            if to.id != b.target {
+                touch_target(mut b)
+                b.target = to.id
+                touch_target(mut b)
+            }
+        }
+    } else if b.live.kind.straight() {
         b.live.z = if b.shift { squared(b.from, at) } else { at }
         if b.live.kind == .Arrow { aim(mut b, at) } else {
             let c = course(b, b.live)
@@ -449,6 +494,13 @@ priv fn finish(mut b: Board) {
     b.drag = .None
     touch_target(mut b)
     b.target = 0u32
+    if free_path(b.live) && b.live.pts.len() > 1u64 {
+        // Snapping on release can move the whole curve away from its preview.
+        let was = cover(b, b.live)
+        touch(mut b, was)
+        let c = course(b, b.live)
+        put_course(mut b.live, c)
+    }
     let s = std.mem.replace(mut b.live, Shape {})
     let stay = s.kind.inked() || b.tidied
     if s.kind == .Note && high(s.z.x - s.a.x, s.z.y - s.a.y) * scale(b) < 4.0 * b.k {
@@ -457,7 +509,7 @@ priv fn finish(mut b: Board) {
         s.z = Pt { x: s.a.x + NOTE, y: s.a.y + NOTE }
     }
     // Ignore an accidental click. A dot from a pen is on purpose.
-    if !stay && high((s.z.x - s.a.x).abs(), (s.z.y - s.a.y).abs()) * scale(b) < 4.0 * b.k {
+    if !stay && !(free_path(s) && s.pts.len() > 2u64) && high((s.z.x - s.a.x).abs(), (s.z.y - s.a.y).abs()) * scale(b) < 4.0 * b.k {
         let area = cover(b, s)
         touch(mut b, area)
         if b.shapes.len() == 0u64 { b.touch_all() }
@@ -579,14 +631,14 @@ pub fn Board.zoom_at(mut b: Board, p: Pt, to: f32) {
     if b.drag == .Draw || is_still(b) { return }
     let still = b.to_board(p)
     b.zoom = limit(to, 0.1, 20.0)
-    b.edits += 1u64
+    b.view_edits += 1u64
     b.cam = Pt { x: still.x - p.x / scale(b), y: still.y - p.y / scale(b) }
     b.touch_all()
 }
 
 pub fn Board.pan(mut b: Board, dx: f32, dy: f32) {
     if b.drag == .Draw || is_still(b) { return }
-    b.edits += 1u64
+    b.view_edits += 1u64
     b.cam = Pt { x: b.cam.x - dx / scale(b), y: b.cam.y - dy / scale(b) }
     b.touch_all()
 }
@@ -601,10 +653,19 @@ priv fn glide_to(mut b: Board, p: Pt, to: f32) {
 }
 
 /// Whether the view is still moving by itself, so `step` should be called every frame.
-pub fn Board.gliding(b: Board) -> bool { b.glide_zoom > 0.0 || b.glide.x != 0.0 || b.glide.y != 0.0 || b.trail.len() > 0u64 || (b.stage.mode == .Show && b.stage.way < 1.0) || b.playing() || b.finder.scroll != b.finder.goal }
+pub fn Board.gliding(b: Board) -> bool { b.tool_ms < 150.0 || b.hover_ms < 80.0 || b.glide_zoom > 0.0 || b.glide.x != 0.0 || b.glide.y != 0.0 || b.trail.len() > 0u64 || (b.stage.mode == .Show && b.stage.way < 1.0) || b.playing() || b.finder.scroll != b.finder.goal }
 
 /// Moves an easing view, and a fading laser line, on by `ms` milliseconds.
 pub fn Board.step(mut b: Board, ms: f32) {
+    if b.tool_ms < 150.0 {
+        b.tool_ms = low(150.0, b.tool_ms + high(1.0, ms))
+        let strip = Area { x0: 0.0, y0: BRIM * b.k, x1: b.w, y1: (BRIM + 44.0) * b.k }
+        touch(mut b, strip)
+    }
+    if b.hover_ms < 80.0 {
+        b.hover_ms = low(80.0, b.hover_ms + high(1.0, ms))
+        touch_button(mut b, b.hover)
+    }
     if b.finder.open { finder_step(mut b, ms); return }
     if b.trail.len() > 0u64 { cool(mut b, limit(ms, 0.0, 100.0)) }
     stage_step(mut b, ms)
@@ -625,6 +686,20 @@ pub fn Board.step(mut b: Board, ms: f32) {
         b.glide = Pt { x: b.glide.x - d.x, y: b.glide.y - d.y }
         b.pan(d.x, d.y)
     }
+}
+
+/// The camera is in board units. A proportional DPI resize keeps its origin.
+pub fn Board.rescale(mut b: Board, k: f32) {
+    if k <= 0.0 || k == b.k { return }
+    let factor = k / b.k
+    b.k = k
+    b.finder.goal *= factor
+    b.finder.scroll *= factor
+    b.glide = Pt {}
+    b.glide_zoom = 0.0
+    b.motion = Motion {}
+    hide_tip(mut b)
+    b.resize(b.w, b.h)
 }
 
 pub fn Board.resize(mut b: Board, w: f32, h: f32) {
@@ -649,7 +724,7 @@ priv fn zoom_to_fit(mut b: Board) {
     b.glide_zoom = 0.0
     b.zoom = limit(low((b.w / b.k - 120.0) / (all.x1 - all.x0), (b.h / b.k - 190.0) / (all.y1 - all.y0)), 0.1, 2.0)
     b.cam = Pt { x: (all.x0 + all.x1) * 0.5 - b.w * 0.5 / scale(b), y: (all.y0 + all.y1) * 0.5 - b.h * 0.5 / scale(b) }
-    b.edits += 1u64
+    b.view_edits += 1u64
     b.touch_all()
 }
 
@@ -672,7 +747,7 @@ pub fn Board.down(mut b: Board, p: Pt, grab: bool) {
     let i = hit(b, p)
     let open = b.sheet
     // Outside a list, a click only puts it away. Shapes and styles are for drawing with right after.
-    if open == .Keys || (i == 0u64 && (open == .Main || open == .Tools || open == .Actions || open == .Align)) { close_sheet(mut b); return }
+    if open == .Keys || (i == 0u64 && (open == .Main || open == .Commands || open == .Quick || open == .Tools || open == .Actions || open == .Align)) { close_sheet(mut b); return }
     if i != 0u64 && !grab { press(mut b, i); return }
     close_sheet(mut b)
     if is_open_glass(b) { return }
@@ -681,12 +756,13 @@ pub fn Board.down(mut b: Board, p: Pt, grab: bool) {
     b.last = at
     b.slid = Pt {}
     b.strayed = false
-    if grab { b.drag = .Pan; return }
+    if grab { b.drag = .Pan; touch_bars(mut b); return }
     if (b.tool == .Select || b.tool == .Hand) && badge_at(b, p) is .Some(i) { follow_link(mut b, i); return }
     // A click opens the old board there, but a stroke across it is a stroke.
     if inside(memory_area(b), p) { b.drag = .Tap; return }
     if b.editing != 0u32 {
         if find(b, b.editing) is .Some(e) && inside(grown(writing_area(b.shapes[e]), 4.0 / b.zoom), at) {
+            interrupt_typing(mut b)
             b.caret = nearest_letter(b, e, at)
             if !b.shift { b.anchor = b.caret }
             b.drag = .Caret
@@ -702,7 +778,7 @@ pub fn Board.down(mut b: Board, p: Pt, grab: bool) {
 priv fn start(mut b: Board, p: Pt, at: Pt) {
     match b.tool {
         .Hand => b.drag = .Pan
-        .Select => pick_down(mut b, p, at)
+        .Select => { pick_down(mut b, p, at); touch_bars(mut b) }
         .Eraser => {
             b.drag = .Erase
             erase_at(mut b, at)
@@ -751,8 +827,7 @@ pub fn unseen(trail: [Trail], last: Trail) -> Vec<Trail> {
 pub fn Board.double(mut b: Board, p: Pt) {
     if !b.finder.open && b.tool == .Select && b.drag == .None && b.cropping == 0u32 && hit(b, p) == 0u64 {
         if b.editing != 0u32 {
-            // Select the word, or here simply everything.
-            b.key(0x41u64, true, false)
+            if find(b, b.editing) is .Some(i) { select_word(mut b, i, b.to_board(p)) }
             return
         }
         if shape_at(b, b.to_board(p), 1u64) is .Some(i) && b.shapes[i].kind == .Image {
@@ -803,7 +878,13 @@ pub fn Board.moved(mut b: Board, p: Pt) {
                 touch_tip(mut b)
                 touch_button(mut b, b.hover)
                 touch_button(mut b, i)
+                clear_preview(mut b)
+                if preview_option(i) && picked_count(b) > 0u64 && b.editing == 0u32 && !is_held(b) {
+                    b.preview = i
+                    touch_picked(mut b)
+                }
                 b.hover = i
+                b.hover_ms = if b.animations && i > 0u64 && i != BAR && b.sheet == .Nothing { 0.0 } else { 80.0 }
                 b.tip = false
                 b.known = false
             }
@@ -814,6 +895,7 @@ pub fn Board.moved(mut b: Board, p: Pt) {
 }
 
 pub fn Board.up(mut b: Board) {
+    clear_progress(mut b)
     let drag = b.drag
     match drag {
         .Draw => finish(mut b)
@@ -868,12 +950,14 @@ pub fn Board.up(mut b: Board) {
         }
         _ => b.drag = .None
     }
+    if drag != .None && picked_count(b) > 0u64 { touch_bars(mut b) }
 }
 
 /// Gives up on the current drag, putting everything back.
 priv fn cancel(mut b: Board) {
     match b.drag {
         .Draw => {
+            b.progress = 0.0
             b.live = Shape {}
             b.rough = Shape {}
             b.tidied = false
@@ -891,6 +975,7 @@ priv fn cancel(mut b: Board) {
 
 /// The mouse left the window.
 pub fn Board.left(mut b: Board) {
+    clear_preview(mut b)
     if b.hover != 0u64 {
         touch_tip(mut b)
         touch_button(mut b, b.hover)
@@ -932,10 +1017,15 @@ priv fn choose(mut b: Board, t: Tool) {
     stop_crop(mut b)
     if t != .Select { unpick(mut b) }
     touch_bars(mut b)
+    if b.animations && b.stage.mode == .Board && !b.focus && t != b.tool {
+        let from = tool_position(b)
+        b.tool_from = from
+        b.tool_ms = 0.0
+    }
     b.tool = t
     if t is .Draw { kind } && is_stock(kind) { b.extra = kind }
     if b.stage.mode == .Glass { b.touch_all() }
-    b.edits += 1u64
+    b.view_edits += 1u64
     touch_bars(mut b)
 }
 
@@ -975,6 +1065,9 @@ pub fn Board.turn_to(mut b: Board, move next: Board) {
     bring_photos(mut b, mut fresh)
     fresh.glyphs = std.mem.replace(mut b.glyphs, Map.new<u32, Glyph>())
     fresh.copied = std.mem.replace(mut b.copied, [])
+    fresh.animations = b.animations
+    fresh.sampled = b.sampled
+    fresh.focus = b.focus
     fresh.tool = b.tool
     fresh.extra = b.extra
     fresh.style = b.style
@@ -1020,6 +1113,18 @@ pub fn Board.key(mut b: Board, code: u64, ctrl: bool, shift: bool) {
         return
     }
     if b.drag != .None { return }
+    if b.sheet == .Commands { command_key(mut b, code, ctrl); return }
+    if b.stage.mode == .Board && b.editing == 0u32 && b.sheet != .Dyes {
+        if ctrl && code == 0x4Bu64 {
+            open_commands(mut b)
+            return
+        }
+        if !ctrl && code == 0x51u64 {
+            b.sheet_at = b.mouse
+            toggle_sheet(mut b, .Quick)
+            return
+        }
+    }
     if b.sheet == .Dyes && dye_key(mut b, code, ctrl) { return }
     // Any other key puts away what is open, and the keys that open something also close it. The
     // keys held along with others (Shift, Ctrl and Alt) do nothing by themselves.
@@ -1027,6 +1132,13 @@ pub fn Board.key(mut b: Board, code: u64, ctrl: bool, shift: bool) {
         let again = (b.sheet == .Shapes && code == 0x53u64 && !ctrl) || (b.sheet == .Keys && (code == 0xBFu64 || code == 0x70u64))
         close_sheet(mut b)
         if again { return }
+    }
+    if code == 9u64 && !ctrl && !shift && b.editing == 0u32 && b.stage.mode == .Board {
+        b.left()
+        b.focus = !b.focus
+        touch_bars(mut b)
+        b.touch_all()
+        return
     }
     if code == 0x70u64 { toggle_sheet(mut b, .Keys); return }
     if code == 0x74u64 && !ctrl { start_show(mut b); return }

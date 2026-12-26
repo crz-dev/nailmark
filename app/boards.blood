@@ -1,6 +1,6 @@
-/// The list of all boards: those in lyne's own folder, and named ones wherever they are, which
+/// The list of all boards: those in Nailmark's own folder, and named ones wherever they are, which
 /// `boards.txt` keeps track of, one path on each line and the latest first.
-namespace lyne
+namespace nailmark
 
 /// Adds a named board to the list, or moves it to the top.
 priv fn note_board(dir: str, path: str) needs { std.sys.Fs } {
@@ -17,31 +17,31 @@ priv fn note_board(dir: str, path: str) needs { std.sys.Fs } {
 }
 
 /// When a file last changed, as Windows counts it. 0 if there is no such file.
-priv fn changed(path: str) -> (u64, str) needs { lyne.win.Sys, std.Unsafe } {
+priv fn changed(path: str) -> (u64, str) needs { nailmark.win.Sys, std.Unsafe } {
     let .Some(f) = facts_of(path) else { return (0u64, "") }
     (f.time, told(f.at, f.now))
 }
 
 /// When a file last changed, as Windows counts it and by the clock here, its size, and the time now.
-priv struct Facts { time: u64, at: lyne.win.Moment, now: lyne.win.Moment, size: u64 }
+priv struct Facts { time: u64, at: nailmark.win.Moment, now: nailmark.win.Moment, size: u64 }
 
-priv fn facts_of(path: str) -> Option<Facts> needs { lyne.win.Sys, std.Unsafe } {
+priv fn facts_of(path: str) -> Option<Facts> needs { nailmark.win.Sys, std.Unsafe } {
     let facts: [u32; 9] = [0u32; 9]
     let name = wide(path)
-    let found = lyne.win.Sys.file_facts(name, 0i32, mut facts) != 0i32
-    let _ = lyne.win.Sys.free(name)
+    let found = nailmark.win.Sys.file_facts(name, 0i32, mut facts) != 0i32
+    let _ = nailmark.win.Sys.free(name)
     if !found || (facts[0] & 16u32) != 0u32 { return .None }
-    let at = lyne.win.Moment {}
-    let here = lyne.win.Moment {}
-    let now = lyne.win.Moment {}
-    let _ = lyne.win.Sys.moment([facts[5], facts[6]], mut at)
-    let _ = lyne.win.Sys.local(0u64, at, mut here)
-    lyne.win.Sys.local_now(mut now)
+    let at = nailmark.win.Moment {}
+    let here = nailmark.win.Moment {}
+    let now = nailmark.win.Moment {}
+    let _ = nailmark.win.Sys.moment([facts[5], facts[6]], mut at)
+    let _ = nailmark.win.Sys.local(0u64, at, mut here)
+    nailmark.win.Sys.local_now(mut now)
     .Some(Facts { time: (facts[6].to_u64() << 32u64) | facts[5].to_u64(), at: here, now, size: (facts[7].to_u64() << 32u64) | facts[8].to_u64() })
 }
 
 /// Days since the year 0, for telling how far apart two dates are.
-priv fn day_number(m: lyne.win.Moment) -> i64 {
+priv fn day_number(m: nailmark.win.Moment) -> i64 {
     // Counting years from March puts the leap day last.
     let late = if m.month > 2u16 { 0i64 } else { 1i64 }
     let y = m.year.to_i64() - late
@@ -49,7 +49,7 @@ priv fn day_number(m: lyne.win.Moment) -> i64 {
     365i64 * y + y / 4i64 - y / 100i64 + y / 400i64 + (153i64 * mm + 2i64) / 5i64 + m.day.to_i64()
 }
 
-priv fn told(at: lyne.win.Moment, now: lyne.win.Moment) -> str {
+priv fn told(at: nailmark.win.Moment, now: nailmark.win.Moment) -> str {
     let ago = day_number(now) - day_number(at)
     let minute = if at.minute < 10u16 { "0${at.minute}" } else { "${at.minute}" }
     if ago == 0i64 { return "Today ${at.hour}:${minute}" }
@@ -59,25 +59,23 @@ priv fn told(at: lyne.win.Moment, now: lyne.win.Moment) -> str {
     if at.year == now.year { "${at.day} ${month}" } else { "${at.day} ${month} ${at.year}" }
 }
 
-/// The files of all boards: those in lyne's own folder, then the named ones. Some may be on it twice,
+/// The files of all boards: those in Nailmark's own folder, then the named ones. Some may be on it twice,
 /// or gone.
 priv fn board_files(home: Home) -> Vec<str> needs { std.sys.Fs } {
     let paths: Vec<str> = []
     for e in (try std.sys.Fs.list(home.dir)).ok() ?? [] {
         let path = "${home.dir}\\${e.name}"
         // Not the damaged ones it has put aside.
-        if has_ending(path, ".lyne") && !path.contains("-unreadable-") { paths.push(path) }
+        if is_ours(path) && !path.contains("-unreadable-") { paths.push(path) }
     }
     for line in ((try std.sys.Fs.read_text("${home.dir}\\boards.txt")).ok() ?? "").lines() { if !line.is_empty() { paths.push(line.clone()) } }
     paths
 }
 
 /// Shows every board there is: the one on screen first, then the others, latest first.
-priv fn show_boards(mut b: board.Board, home: Home, mut fonts: Fonts, mut w: Words, place: board.Place) needs { lyne.win.Sys, std.Unsafe, std.sys.Fs } {
+priv fn show_boards(mut b: board.Board, home: Home, mut fonts: Fonts, mut w: Words) needs { nailmark.win.Sys, std.Unsafe, std.sys.Fs } {
     // One named before there was a list isn't on it yet.
     note_board(home.dir, home.path)
-    // So that its card shows it as it is now.
-    if home.safe { let _ = save(home, b, place) }
     let paths = board_files(home)
     let cards: Vec<board.Card> = [card_for(home, home.path, "")]
     let times: Vec<u64> = [0xFFFFFFFFFFFFFFFFu64]
@@ -104,20 +102,76 @@ priv fn show_boards(mut b: board.Board, home: Home, mut fonts: Fonts, mut w: Wor
 priv fn card_for(home: Home, path: str, when: str) -> board.Card { board.Card { path: path.clone(), name: if is_untitled(home, path) { "" } else { name_of(path) }, when: when.clone() } }
 
 /// Reads the next board that has a card, for its picture and its words.
-priv fn read_card(mut b: board.Board, mut fonts: Fonts, mut w: Words) needs { lyne.win.Sys, lyne.codec.Codec, std.Unsafe, std.sys.Fs, std.tasks.Tasks } {
+priv fn read_card(mut b: board.Board, mut fonts: Fonts, mut w: Words) needs { nailmark.win.Sys, nailmark.codec.Codec, std.Unsafe, std.sys.Fs, std.tasks.Tasks } {
     let .Some(i) = b.next_card() else { return }
-    let found: Option<board.Board> = .None
-    if (try std.sys.Fs.read(b.card_path(i))).ok() is .Some(bytes) {
-        if board.decode(bytes, b.k) is .Some(saved) {
-            let c = saved.board
-            read_photos(mut c)
-            found = .Some(c)
+    let path = b.card_path(i)
+    let facts = facts_of(path)
+    if !b.on_shelf() && i == 0u64 {
+        let keys = keys_of(b)
+        let read = recall_keys(mut w, keys, b.picture_keys().len(), path)
+        b.live_card()
+        b.saw(i, read)
+        for c in b.card_letters(i) { teach(mut b, mut fonts, board.INTERFACE + c) }
+        return
+    }
+    if !b.on_shelf() && facts is .Some(f) {
+        for j in 0..w.cache.len() {
+            let entry = w.cache[j]
+            if entry.path != path { continue }
+            if entry.time == f.time && entry.size == f.size && entry.light == b.light && entry.k == b.k {
+                b.restore_preview(i, entry.preview)
+                let keys = entry.keys.clone()
+                let count = entry.pictures
+                b.saw(i, recall_keys(mut w, keys, count, path))
+                for c in b.card_letters(i) { teach(mut b, mut fonts, board.INTERFACE + c) }
+                return
+            }
+            let _ = try w.cache.remove(j)
+            break
         }
     }
+    let found: Option<board.Board> = .None
+    let paused = std.mem.replace(mut w.loading, .None)
+    if move paused is .Some(work) {
+        if work.path == path && facts is .Some(f) && work.time == f.time && work.size == f.size {
+            found = .Some(std.mem.replace(mut work.card, board.Board.new(b.k)))
+        }
+    }
+    if found.is_none() {
+        if (try std.sys.Fs.read(path)).ok() is .Some(bytes) {
+            if board.decode(bytes, b.k) is .Some(saved) { found = .Some(saved.board) }
+        }
+    }
+    // Leave the message loop a chance to handle input between photographs.
+    if move found is .Some(c) {
+        if facts is .Some(f) && c.unread().is_some() {
+            read_thumbnail(mut c)
+            if c.unread().is_some() {
+                w.loading = .Some(Loading { path, time: f.time, size: f.size, card: c })
+                return
+            }
+        } else { read_photos(mut c) }
+        found = .Some(c)
+    } else { found = .None }
     let read: Vec<str> = []
-    if found is .Some(c) { if !b.on_shelf() { read = recalled_words(mut w, c, b.card_path(i)) } }
+    let keys: Vec<u64> = []
+    let pictures = 0u64
+    let cache = found.is_some() && !b.on_shelf()
+    if found is .Some(c) {
+        if cache {
+            keys = keys_of(c)
+            pictures = c.picture_keys().len()
+            read = recall_keys(mut w, keys, pictures, path)
+        }
+    }
     b.fill_card(i, move found)
     b.saw(i, read)
+    // Bound the duplicate pixel storage to roughly 12 MiB at common DPIs.
+    let limit = std.num.max(1u64, (32.0 / (b.k * b.k)).to_u64())
+    if cache && i <= limit && facts is .Some(f) {
+        while w.cache.len() >= limit { let _ = try w.cache.remove(0u64) }
+        w.cache.push(CachedCard { path, time: f.time, size: f.size, light: b.light, k: b.k, preview: b.preview(i), keys, pictures })
+    }
     for c in b.card_letters(i) { teach(mut b, mut fonts, board.INTERFACE + c) }
 }
 
@@ -158,19 +212,19 @@ priv fn wrong_with(name: str) -> str {
 }
 
 /// Gives the chosen board the name that was typed. Returns whether it is the one on screen.
-priv fn rename_board(hwnd: u64, mut b: board.Board, mut home: Home, place: board.Place) -> bool needs { lyne.win.Sys, std.Unsafe, std.sys.Fs } {
+priv fn rename_board(hwnd: u64, mut b: board.Board, mut home: Home, place: board.Place) -> bool needs { nailmark.win.Sys, std.Unsafe, std.sys.Fs } {
     let i = b.picked_card
     let old = b.card_path(i)
     let name = text_of(b.new_name)
     let wrong = wrong_with(name)
     if !wrong.is_empty() { tell(hwnd, wrong); return false }
     let here = i == 0u64
-    if here && (!home.safe || !save(home, b, place)) {
+    if here && (!home.safe || !save(mut home, b, place)) {
         tell(hwnd, "This board isn't saved yet, so it can't be renamed.")
         return false
     }
-    let next = "${old[0u64..name_at(old)]}${name}.lyne"
-    if is_untitled(home, next) { tell(hwnd, "lyne uses names like that for boards without one. Please pick another."); return false }
+    let next = "${old[0u64..name_at(old)]}${name}.nail"
+    if is_untitled(home, next) { tell(hwnd, "Nailmark uses names like that for boards without one. Please pick another."); return false }
     // Only small letters becoming big ones, or the other way round, is no clash.
     if !same_path(old, next) && (std.sys.Fs.exists(next) ?? true) {
         tell(hwnd, "There is a board with that name already.")
@@ -191,34 +245,34 @@ priv fn rename_board(hwnd: u64, mut b: board.Board, mut home: Home, place: board
 }
 
 /// Moves a file to the Recycle Bin. Windows asks first if there is none on that drive.
-priv fn recycle(hwnd: u64, path: str) -> bool needs { lyne.win.Sys, std.Unsafe } {
-    let library = lyne.win.Sys.load(wide("shell32.dll"))
+priv fn recycle(hwnd: u64, path: str) -> bool needs { nailmark.win.Sys, std.Unsafe } {
+    let library = nailmark.win.Sys.load(wide("shell32.dll"))
     if library == 0u64 { return false }
     let name: Vec<u8> = std.bytes.of_str("SHFileOperationW")
     name.push(0u8)
-    let act = lyne.win.Sys.address(library, name)
+    let act = nailmark.win.Sys.address(library, name)
     if act == 0u64 { return false }
     // The list of files ends with two NULs.
     let list = wide("${path}|")
     std.ffi.MutPtr.from_raw<u16>(list).write_at(wide_length(list) - 1u64, 0u16)
     // SHFILEOPSTRUCTW, as 64-bit words: delete, with undo, and no questions but that one.
-    let form = lyne.win.Sys.alloc(0x40u32, 56u64)
+    let form = nailmark.win.Sys.alloc(0x40u32, 56u64)
     let words = std.ffi.MutPtr.from_raw<u64>(form)
     words.write_at(0u64, hwnd)
     words.write_at(1u64, 3u64)
     words.write_at(2u64, list)
     words.write_at(4u64, 0x4454u64)
-    let went = lyne.win.Sys.call(act, form, 0u32, 0u64, 0i64).to_u64() & 0xFFFFFFFFu64
+    let went = nailmark.win.Sys.call(act, form, 0u32, 0u64, 0i64).to_u64() & 0xFFFFFFFFu64
     went == 0u64 && (words.read_at(4u64) >> 32u64) == 0u64
 }
 
 /// Puts the chosen board in the Recycle Bin, once the user agrees. Returns whether that left a new
 /// board on screen.
-priv fn discard_board(hwnd: u64, mut b: board.Board, mut home: Home, mut fonts: Fonts, mut w: Words, place: board.Place) -> bool needs { lyne.win.Sys, std.Unsafe, std.sys.Fs } {
+priv fn discard_board(hwnd: u64, mut b: board.Board, mut home: Home, mut fonts: Fonts, mut w: Words, place: board.Place) -> bool needs { nailmark.win.Sys, std.Unsafe, std.sys.Fs } {
     let i = b.picked_card
     let path = b.card_path(i)
     let title = text_of(b.card_title(i))
-    if lyne.win.Sys.say(hwnd, wide("Move this board to the Recycle Bin?\n\n${title}"), wide("lyne"), 0x124u32) != 6i32 { return false }
+    if nailmark.win.Sys.say(hwnd, wide("Move this board to the Recycle Bin?\n\n${title}"), wide("Nailmark"), 0x124u32) != 6i32 { return false }
     let here = i == 0u64
     if here {
         // Another board takes its place first. A blank one without a name is as good as deleted.
@@ -229,6 +283,6 @@ priv fn discard_board(hwnd: u64, mut b: board.Board, mut home: Home, mut fonts: 
         return here
     }
     forget_board(home.dir, path)
-    if here { show_boards(mut b, home, mut fonts, mut w, place) } else { b.drop_card(i) }
+    if here { show_boards(mut b, home, mut fonts, mut w) } else { b.drop_card(i) }
     here
 }

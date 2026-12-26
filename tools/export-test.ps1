@@ -1,4 +1,4 @@
-# Saves pictures through the real Windows dialog and compares them with what lyne shows.
+# Saves pictures through the real Windows dialog and compares them with what Nailmark shows.
 param([string]$Keep)
 $ErrorActionPreference = 'Stop'
 $src = Get-Content "$PSScriptRoot\measure.ps1" -Raw
@@ -24,12 +24,12 @@ public static class Dlg {
   public static string Text(IntPtr h) { var s = new StringBuilder(4096); SendMessage(h, 0xD, (IntPtr)4096, s); return s.ToString(); }
 }
 '@
-$env:LYNE_DATA = Join-Path ([IO.Path]::GetTempPath()) "lyne-export-$PID"
-$root = $env:LYNE_DATA
+$env:NAILMARK_DATA = Join-Path ([IO.Path]::GetTempPath()) "nailmark-export-$PID"
+$root = $env:NAILMARK_DATA
 [void](New-Item -ItemType Directory $root)
 $script:failed = 0
 function Check($name, $ok) { '{0}  {1}' -f ($(if ($ok) { 'ok  ' } else { $script:failed++; 'FAIL' })), $name }
-function Send($m, $w, $x, $y) { [void][LyneProbe]::PostMessage($h, $m, [IntPtr]$w, [IntPtr](([int]$y -shl 16) -bor [int]$x)) }
+function Send($m, $w, $x, $y) { [void][NailProbe]::PostMessage($h, $m, [IntPtr]$w, [IntPtr](([int]$y -shl 16) -bor [int]$x)) }
 function Drag($x, $y, $x1, $y1) { Send 0x201 1 $x $y; foreach ($i in 1..12) { Send 0x200 1 ($x + ($x1 - $x) * $i / 12) ($y + ($y1 - $y) * $i / 12) }; Send 0x202 0 $x1 $y1; Start-Sleep -Milliseconds 60 }
 function Key($c) { Send 0x100 $c 0 0; Send 0x101 $c 0 0; Start-Sleep -Milliseconds 30 }
 function Wait-Dialog([bool]$Open = $true) { $t = [Diagnostics.Stopwatch]::StartNew(); do { Start-Sleep -Milliseconds 50; $d = [Dlg]::Dialog($p.Id) } while (($d -ne [IntPtr]::Zero) -ne $Open -and $t.ElapsedMilliseconds -lt 15000); $d }
@@ -67,11 +67,11 @@ function Save-As($path) {
   Start-Sleep -Milliseconds 700
 }
 try {
-  $p = Start-Process "$PSScriptRoot\..\build\lyne.exe" -PassThru
+  $p = Start-Process "$PSScriptRoot\..\build\nailmark.exe" -PassThru
   $h = [IntPtr]::Zero; $sw = [Diagnostics.Stopwatch]::StartNew()
-  while ($h -eq [IntPtr]::Zero -and $sw.ElapsedMilliseconds -lt 15000) { $h = [LyneProbe]::Find($p.Id) }
+  while ($h -eq [IntPtr]::Zero -and $sw.ElapsedMilliseconds -lt 15000) { $h = [NailProbe]::Find($p.Id) }
   if ($h -eq [IntPtr]::Zero) { throw 'no window' }
-  Start-Sleep -Milliseconds 400; $b = [LyneProbe]::Grab($h); $w = $b.Width; $tall = $b.Height; $b.Dispose()
+  Start-Sleep -Milliseconds 400; $b = [NailProbe]::Grab($h); $w = $b.Width; $tall = $b.Height; $b.Dispose()
   # An empty board has nothing to save, and says so.
   Send 0x201 1 60 39; Send 0x202 0 60 39; Send 0x201 1 90 226; Send 0x202 0 90 226; $d = Wait-Dialog
   Check 'an empty board gets a message' ($d -ne [IntPtr]::Zero -and [Dlg]::Edit($d) -eq [IntPtr]::Zero)
@@ -79,22 +79,22 @@ try {
   # A box, turned with its handle.
   Key 0x52; Drag 300 260 540 380
   Drag 420 232 520 260
-  $path = "$env:LYNE_DATA\ünï 图.png"
+  $path = "$env:NAILMARK_DATA\ünï 图.png"
   Save-As $path
-  Check "the dialog suggests a name ($first)" ($first -like 'lyne*')
+  Check "the dialog suggests a name ($first)" ($first -like 'Nailmark*')
   Check 'the file is there' (Test-Path $path)
   $img = [Drawing.Bitmap]::new($path); $size = "$($img.Width)x$($img.Height)"
   $lit = 0; for ($y = 0; $y -lt $img.Height; $y += 2) { for ($x = 0; $x -lt $img.Width; $x += 2) { if ($img.GetPixel($x, $y).G -gt 120) { $lit++ } } }
   Check "Windows reads it as a picture ($size, $lit lit samples)" ($img.Width -gt 480 -and $img.Height -gt 300 -and $lit -gt 300)
   if ($Keep) { $img.Save($Keep) }; $img.Dispose()
-  Save-As "$env:LYNE_DATA\plain"
-  Check 'a name without an ending gets .png' (Test-Path "$env:LYNE_DATA\plain.png")
-  # Typed again without one, lyne has to ask by itself. Say no.
+  Save-As "$env:NAILMARK_DATA\plain"
+  Check 'a name without an ending gets .png' (Test-Path "$env:NAILMARK_DATA\plain.png")
+  # Typed again without one, Nailmark has to ask by itself. Say no.
   $was = (Get-Item "$root\plain.png").LastWriteTimeUtc; Save-As "$root\plain"; $d = Wait-Dialog; $said = [Dlg]::Says($d); [void][Dlg]::PostMessage($d, 0x111, [IntPtr]7, [IntPtr]0); [void](Wait-Dialog $false)
   Check 'and is not replaced without asking' ($said -match 'Replace it' -and (Get-Item "$root\plain.png").LastWriteTimeUtc -eq $was)
-  $n = @(Get-ChildItem $env:LYNE_DATA -Filter *.png).Count
+  $n = @(Get-ChildItem $env:NAILMARK_DATA -Filter *.png).Count
   Save-As $null
-  Check 'cancel writes nothing' (@(Get-ChildItem $env:LYNE_DATA -Filter *.png).Count -eq $n)
+  Check 'cancel writes nothing' (@(Get-ChildItem $env:NAILMARK_DATA -Filter *.png).Count -eq $n)
   # A cropped photo, a post-it with emoji, a marker: all of it as SVG and PDF.
   $jpg = [Drawing.Bitmap]::new(300, 200); $g = [Drawing.Graphics]::FromImage($jpg); $g.Clear('Teal'); $g.FillEllipse([Drawing.Brushes]::Gold, 90, 40, 140, 120); $g.FillRectangle([Drawing.Brushes]::Crimson, 0, 0, 70, 50); $g.Dispose(); $jpg.Save("$root\photo.jpg", [Drawing.Imaging.ImageFormat]::Jpeg); $jpg.Dispose()
   Key 0x1B; Key 0x49; $d = Wait-Dialog; Start-Sleep -Milliseconds 700; [void][Dlg]::SendMessage([Dlg]::Edit($d), 0xC, [IntPtr]0, "$root\photo.jpg"); [void][Dlg]::PostMessage($d, 0x111, [IntPtr]1, [IntPtr]0); Start-Sleep -Milliseconds 900
@@ -104,23 +104,23 @@ try {
   Key 0x4D; Drag 760 420 980 470; Key 0x50; foreach ($i in 0..5) { Drag (300 + 30 * $i) 440 (320 + 30 * $i) (470 + 5 * $i) }; Key 0x56
   Save-As "$root\all.png"; Save-As "$root\all.svg"; Save-As "$root\all.pdf"
   $img = [Drawing.Bitmap]::new("$root\all.png"); $iw = $img.Width; $ih = $img.Height; $img.Dispose()
-  if (Draw-Svg "$root\all.svg" "$root\svg.png" $iw $ih) { $off = Compare-Picture "$root\all.png" "$root\svg.png"; Check "a browser shows the SVG as lyne does ($off% differs, $((Get-Item "$root\all.svg").Length) bytes)" ($off -lt 0.6) } else { 'skip  the SVG: Edge is not here to draw it' }
+  if (Draw-Svg "$root\all.svg" "$root\svg.png" $iw $ih) { $off = Compare-Picture "$root\all.png" "$root\svg.png"; Check "a browser shows the SVG as Nailmark does ($off% differs, $((Get-Item "$root\all.svg").Length) bytes)" ($off -lt 0.6) } else { 'skip  the SVG: Edge is not here to draw it' }
   $said = Draw-Pdf "$root\all.pdf" "$root\pdf.png" $iw; $off = Compare-Picture "$root\all.png" "$root\pdf.png"
-  Check "Windows shows the PDF as lyne does ($said, $off% differs, $((Get-Item "$root\all.pdf").Length) bytes)" ($said -like '1 page*' -and $off -lt 0.6)
+  Check "Windows shows the PDF as Nailmark does ($said, $off% differs, $((Get-Item "$root\all.pdf").Length) bytes)" ($said -like '1 page*' -and $off -lt 0.6)
   if ($Keep) { foreach ($n in 'all', 'svg', 'pdf') { Copy-Item "$root\$n.png" ($Keep -replace '\.png$', "-$n.png") } }
-  # A file held open by something else cannot be replaced: lyne says so and carries on.
-  $lock = [IO.File]::Open("$env:LYNE_DATA\plain.png", 'Open', 'Read', 'None'); $held = $lock.Length
-  Save-As "$env:LYNE_DATA\plain.png"
+  # A file held open by something else cannot be replaced: Nailmark says so and carries on.
+  $lock = [IO.File]::Open("$env:NAILMARK_DATA\plain.png", 'Open', 'Read', 'None'); $held = $lock.Length
+  Save-As "$env:NAILMARK_DATA\plain.png"
   # Windows asks about replacing it or says it is in use; answer yes once, then dismiss the rest.
   $seen = @(); while (($d = [Dlg]::Dialog($p.Id)) -ne [IntPtr]::Zero -and $seen.Count -lt 6) { $seen += [Dlg]::Says($d); if ($seen[-1] -like 'Confirm*') { [void][Dlg]::PostMessage($d, 0x466, [IntPtr]6, [IntPtr]0) } else { [void][Dlg]::PostMessage($d, 0x111, [IntPtr]2, [IntPtr]0) }; Start-Sleep -Milliseconds 800 }
   $seen | % { "      saw: $_" }
   $lock.Dispose(); $p.Refresh()
-  Check "a locked file is left alone and lyne keeps running" (($seen -match "couldn't be saved|in use") -and -not $p.HasExited -and (Get-Item "$env:LYNE_DATA\plain.png").Length -eq $held)
-  $b = [LyneProbe]::Grab($h); if ($Keep) { $b.Save(($Keep -replace '\.png$', '-window.png')) }; $b.Dispose()
-  [void][LyneProbe]::PostMessage($h, 0x10, 0, 0)
-  Check 'lyne closes normally' ($p.WaitForExit(6000) -and $p.ExitCode -eq 0)
+  Check "a locked file is left alone and Nailmark keeps running" (($seen -match "couldn't be saved|in use") -and -not $p.HasExited -and (Get-Item "$env:NAILMARK_DATA\plain.png").Length -eq $held)
+  $b = [NailProbe]::Grab($h); if ($Keep) { $b.Save(($Keep -replace '\.png$', '-window.png')) }; $b.Dispose()
+  [void][NailProbe]::PostMessage($h, 0x10, 0, 0)
+  Check 'Nailmark closes normally' ($p.WaitForExit(6000) -and $p.ExitCode -eq 0)
 } finally {
   if ($p -and -not $p.HasExited) { $p.Kill(); $p.WaitForExit() }
-  if (Test-Path $env:LYNE_DATA) { Start-Sleep -Milliseconds 300; Remove-Item -Recurse -Force $env:LYNE_DATA }
+  if (Test-Path $env:NAILMARK_DATA) { Start-Sleep -Milliseconds 300; Remove-Item -Recurse -Force $env:NAILMARK_DATA }
 }
 if ($failed) { "$failed failed"; exit 1 } else { 'all passed' }

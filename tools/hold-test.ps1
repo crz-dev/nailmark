@@ -3,7 +3,7 @@ param([string]$Keep)
 $ErrorActionPreference = 'Stop'
 $src = Get-Content "$PSScriptRoot\ink.ps1" -Raw
 $from = $src.IndexOf('$src = Get-Content'); $to = $src.IndexOf('# Joined-up loops')
-Invoke-Expression $src.Substring($from, $to - $from).Replace('$PSScriptRoot', $PSScriptRoot).Replace('lyne-ink-', 'lyne-hold-').Replace('Send 0x202 0 $xy[0] $xy[1]; Start-Sleep -Milliseconds 30', 'Start-Sleep -Milliseconds $script:hold; Send 0x202 0 $xy[0] $xy[1]; Start-Sleep -Milliseconds 30')
+Invoke-Expression $src.Substring($from, $to - $from).Replace('$PSScriptRoot', $PSScriptRoot).Replace('nailmark-ink-', 'nailmark-hold-').Replace('Send 0x202 0 $xy[0] $xy[1]; Start-Sleep -Milliseconds 30', 'Start-Sleep -Milliseconds $script:hold; Send 0x202 0 $xy[0] $xy[1]; Start-Sleep -Milliseconds 30')
 $script:hold = 0; $script:failed = 0; $script:n = 0
 function Check($name, $ok) { '{0}  {1}' -f ($(if ($ok) { 'ok  ' } else { $script:failed++; 'FAIL' })), $name }
 # Along straight lines between corners, with a slow wobble like a hand's.
@@ -22,7 +22,7 @@ function Draw-All {
   Ink 60 { param($t) (520 + 230 * $t); (470 - 340 * $t * (1 - $t) + 3 * [math]::Sin($t * 11)) }
   Rough 850,390,1060,440,1035,560,825,508,851,388
 }
-function Grab { Start-Sleep -Milliseconds 200; [LyneProbe]::Grab($h) }
+function Grab { Start-Sleep -Milliseconds 200; [NailProbe]::Grab($h) }
 function Compare-Shot($m, $o) { $c = 0; for ($y = 80; $y -lt $m.Height - 90; $y += 2) { for ($x = 0; $x -lt $m.Width; $x += 2) { if ($m.GetPixel($x, $y) -ne $o.GetPixel($x, $y)) { $c++ } } }; $c }
 $undo = 14 + 6 + 17; $b = Grab; $low = $b.Height - 36; $b.Dispose()
 function Undo($times) { foreach ($i in 1..$times) { Send 0x201 1 $undo $low; Send 0x202 0 $undo $low }; Send 0x200 0 600 640 }
@@ -38,6 +38,6 @@ Undo 1
 Send 0x201 1 300 300; foreach ($i in 1..60) { Send 0x200 1 (300 + 3 * $i) (300 + 40 * [math]::Sin($i / 4)); Start-Sleep -Milliseconds 4 }; Start-Sleep -Milliseconds 900
 $p.Refresh(); $was = $p.TotalProcessorTime; Start-Sleep 2; $p.Refresh(); Check 'resting costs nothing' (($p.TotalProcessorTime - $was).TotalMilliseconds -lt 16); Send 0x202 0 480 300
 if ($Keep) { $rough.Save("$Keep\hold-rough.png"); $tidy.Save("$Keep\hold-tidy.png") }
-[void][LyneProbe]::PostMessage($h, 0x10, 0, 0); if (-not $p.WaitForExit(3000)) { $p.Kill(); $script:failed++; 'FAIL  did not close' }
-if (Test-Path $env:LYNE_DATA) { Remove-Item -Recurse $env:LYNE_DATA }
+[void][NailProbe]::PostMessage($h, 0x10, 0, 0); if (-not $p.WaitForExit(3000)) { $p.Kill(); $script:failed++; 'FAIL  did not close' }
+if (Test-Path $env:NAILMARK_DATA) { Remove-Item -Recurse $env:NAILMARK_DATA }
 if ($failed) { "$failed failed"; exit 1 } else { 'all passed' }

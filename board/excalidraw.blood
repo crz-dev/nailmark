@@ -1,4 +1,4 @@
-/// Opens Excalidraw files. lyne has fewer colours, line widths and patterns, so each becomes the
+/// Opens Excalidraw files. Nailmark has fewer colours, line widths and patterns, so each becomes the
 /// nearest it has; what it has no counterpart for (links, opacity) is left out.
 namespace board
 
@@ -55,7 +55,7 @@ priv fn letters_in(list: std.json.Cursor, mut seen: Set<u32>, mut out: Vec<u32>)
     }
 }
 
-/// The characters lyne can show, with line ends as they are in lyne.
+/// The characters Nailmark can show, with line ends as they are in Nailmark.
 priv fn text_of(s: str) -> Vec<u32> {
     let out: Vec<u32> = []
     for c in s.chars() {
@@ -86,7 +86,7 @@ priv fn colour_of(name: str) -> Option<[f32; 3]> {
     .Some([(digits[0] * 16.0 + digits[1]) / 255.0, (digits[2] * 16.0 + digits[3]) / 255.0, (digits[4] * 16.0 + digits[5]) / 255.0])
 }
 
-/// The nearest colour in lyne's palette: by hue, or plain ink and grey for what has hardly any.
+/// The nearest colour in Nailmark's palette: by hue, or plain ink and grey for what has hardly any.
 priv fn nearest_colour(c: [f32; 3]) -> u32 {
     let most = high(c[0], high(c[1], c[2]))
     let least = low(c[0], low(c[1], c[2]))
@@ -111,7 +111,7 @@ priv fn style_in(e: std.json.Cursor) -> Style {
         // Paper white behind something is not a colour to fill it with.
         let white = c[0] > 0.97 && c[1] > 0.97 && c[2] > 0.97
         if !white { s.fill = if string(e, "fillStyle") == "solid" { 2u32 } else { 1u32 } }
-        // lyne draws a shape in one colour. A plain outline gives way to a coloured filling.
+        // Nailmark draws a shape in one colour. A plain outline gives way to a coloured filling.
         if back > 1u32 && (s.color <= 1u32 || ink.is_none()) { s.color = back }
     }
     let wide = num(e, "strokeWidth", 2.0)
@@ -235,10 +235,10 @@ priv fn add_elements(mut b: Board, root: std.json.Cursor, list: std.json.Cursor)
                 press_in(e, mut press)
                 let kind = Kind.Pen
                 if (e.get_field("customData") ?? .None) is .Some(own) {
-                    // From lyne itself.
-                    let size = num(own, "lyneSize", -1.0)
+                    // From Nailmark itself, also when it was called lyne.
+                    let size = num(own, "nailmarkSize", num(own, "lyneSize", -1.0))
                     if size >= 0.0 && size <= 2.0 { style.size = size.to_u32() }
-                    if own.bool_or("lyneMarker", false) ?? false { kind = .Marker }
+                    if (own.bool_or("nailmarkMarker", false) ?? false) || (own.bool_or("lyneMarker", false) ?? false) { kind = .Marker }
                 }
                 add_built(mut b, Shape { kind, style: Style { fill: 0, line: 0, ..style }, group, pts, press })
             }
@@ -253,7 +253,7 @@ priv fn add_elements(mut b: Board, root: std.json.Cursor, list: std.json.Cursor)
                         continue
                     }
                     if find(b, number_of(ids, on)) is .Some(i) && b.shapes[i].kind.closed() {
-                        // lyne's labels sit in the middle. Words in a corner stay loose, in one
+                        // Nailmark's labels sit in the middle. Words in a corner stay loose, in one
                         // group with their shape.
                         let up = string(e, "verticalAlign")
                         let side = string(e, "textAlign")
@@ -279,7 +279,7 @@ priv fn add_elements(mut b: Board, root: std.json.Cursor, list: std.json.Cursor)
                     continue
                 }
                 add_built(mut b, Shape { kind: .Text, style: Style { fill: 0, line: 0, ..style }, group, a, z: a, font, text, turn })
-                // lyne's letters have other widths: keep the text's middle, or its start, in place.
+                // Nailmark's letters have other widths: keep the text's middle, or its start, in place.
                 let s = b.shapes[first].clone()
                 let align = string(e, "textAlign")
                 let share: f32 = if align == "center" || turn != 0.0 { 0.5 } else if align == "right" { 1.0 } else { 0.0 }
@@ -386,7 +386,7 @@ priv fn add_line_in(mut b: Board, e: std.json.Cursor, style: Style, group: u32, 
     let tie = Tie { shape: 0, start: end_in(e, "startBinding"), end: end_in(e, "endBinding") }
     let heads = !string(e, "endArrowhead").is_empty() || (arrow && (e.get_field("endArrowhead") ?? .None).is_none())
     let kind = if arrow && (heads || !string(e, "startArrowhead").is_empty()) { Kind.Arrow } else { Kind.Line }
-    // lyne's arrows point one way: start from the end without a head.
+    // Nailmark's arrows point one way: start from the end without a head.
     if kind == .Arrow && !heads {
         pts.reverse()
         let start = tie.start.clone()

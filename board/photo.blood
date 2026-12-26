@@ -32,11 +32,46 @@ priv fn keep_photo(mut b: Board, move bytes: Vec<u8>) -> u32 {
 
 /// The first photo whose pixels are still missing.
 pub fn Board.unread(b: Board) -> Option<u64> {
-    for i in 0..b.photos.len() { if !b.photos[i].tried { return .Some(i) } }
+    for i in 0..b.photos.len() { if !b.photos[i].tried && is_shown(b, b.photos[i].id) { return .Some(i) } }
     .None
 }
 
 pub fn Board.photo_file(b: Board, i: u64) -> [u8] { b.photos[i].bytes }
+
+priv fn history_photos(steps: Vec<Step>, mut kept: Set<u32>) {
+    for step in steps {
+        for change in step.changes {
+            if change.was is .Some(s) && s.kind == .Image { let _ = kept.insert(s.photo) }
+            if change.now is .Some(s) && s.kind == .Image { let _ = kept.insert(s.photo) }
+        }
+    }
+}
+
+/// Undo and the internal clipboard only need the source file. Discard the
+/// much larger decoded levels as soon as the last instance leaves the board.
+pub fn Board.trim_photos(mut b: Board) {
+    if b.photos.len() == 0u64 { return }
+    let shown = Set.new<u32>()
+    for s in b.shapes { if s.kind == .Image { let _ = shown.insert(s.photo) } }
+    if shown.len() == b.photos.len() { return }
+    let kept = Set.new<u32>()
+    history_photos(b.past, mut kept)
+    history_photos(b.future, mut kept)
+    for s in b.copied { if s.kind == .Image { let _ = kept.insert(s.photo) } }
+    let i = b.photos.len()
+    while i > 0u64 {
+        i -= 1u64
+        if !shown.contains(b.photos[i].id) && !kept.contains(b.photos[i].id) {
+            let _ = try b.photos.remove(i)
+            let _ = try b.images.remove(i)
+            continue
+        }
+        if !shown.contains(b.photos[i].id) && b.images[i].levels.len() > 0u64 {
+            b.images[i] = ink.Image {}
+            b.photos[i].tried = false
+        }
+    }
+}
 
 /// The size of all photos as files.
 pub fn Board.photo_bytes(b: Board) -> u64 {

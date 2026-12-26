@@ -11,6 +11,19 @@ pub struct Card { path: str, name: str = "", when: str = "" }
 /// those in its pictures and handwriting.
 priv struct Contents { read: bool = false, title: Vec<u32> = [], lines: Vec<Vec<u32>> = [], seen: Vec<Vec<u32>> = [], folded: Vec<u32> = [] }
 
+/// A bounded session cache in the window keeps these across visits.
+pub struct Preview { priv contents: Contents, priv image: ink.Image }
+
+pub fn Board.preview(b: Board, i: u64) -> Preview {
+    Preview { contents: b.finder.contents[i].clone(), image: b.finder.thumbs[i].clone() }
+}
+
+pub fn Board.restore_preview(mut b: Board, i: u64, cached: Preview) {
+    b.finder.contents[i] = cached.contents.clone()
+    b.finder.thumbs[i] = cached.image.clone()
+    if b.finder.query.len() > 0u64 { sift(mut b) } else { touch_card(mut b, i) }
+}
+
 priv struct Finder {
     open: bool = false
     /// Whether these are the shapes in the library instead of boards.
@@ -67,6 +80,16 @@ pub fn Board.finding(b: Board) -> bool { b.finder.open }
 
 /// The next card whose board hasn't been read, those that show first. `.None` once all have been.
 pub fn Board.next_card(b: Board) -> Option<u64> {
+    if b.finder.open && b.k > 0.0 {
+        let (n, _, h) = grid(b)
+        let row = h + 80.0 * b.k
+        let first = (b.finder.scroll / row).floor().to_u64() * n
+        let end = std.num.min(b.finder.hits.len(), first + n * ((b.h / row).ceil().to_u64() + 1u64))
+        for j in first..end {
+            let i = b.finder.hits[j]
+            if !b.finder.contents[i].read { return .Some(i) }
+        }
+    }
     for i in 0..b.finder.hits.len() { if !b.finder.contents[b.finder.hits[i]].read { return .Some(b.finder.hits[i]) } }
     for i in 0..b.finder.contents.len() { if !b.finder.contents[i].read { return .Some(i) } }
     .None
@@ -85,9 +108,24 @@ pub fn Board.card_letters(b: Board, i: u64) -> Vec<u32> {
 /// Fills card `i` in from its board, or without one if it can't be read.
 pub fn Board.fill_card(mut b: Board, i: u64, move from: Option<Board>) needs { std.tasks.Tasks } {
     b.finder.contents[i].read = true
-    b.touch_all()
+    touch_card(mut b, i)
     let .Some(c) = move from else { return }
     let c = c
+    render_card(mut b, i, mut c)
+}
+
+/// The first card should include edits that haven't reached disk yet.
+pub fn Board.live_card(mut b: Board) needs { std.tasks.Tasks } {
+    let c = Board { shapes: std.mem.replace(mut b.shapes, []), photos: std.mem.replace(mut b.photos, []), images: std.mem.replace(mut b.images, []) }
+    b.finder.contents[0].read = true
+    render_card(mut b, 0u64, mut c)
+    b.shapes = std.mem.replace(mut c.shapes, [])
+    b.photos = std.mem.replace(mut c.photos, [])
+    b.images = std.mem.replace(mut c.images, [])
+    touch_card(mut b, 0u64)
+}
+
+priv fn render_card(mut b: Board, i: u64, mut c: Board) needs { std.tasks.Tasks } {
     let lines = lines_of(c)
     if b.finder.cards[i].name.is_empty() && lines.len() > 0u64 { b.finder.contents[i].title = lines[0].clone() }
     b.finder.contents[i].lines = lines
@@ -102,7 +140,7 @@ pub fn Board.fill_card(mut b: Board, i: u64, move from: Option<Board>) needs { s
     // Single shapes may be shown larger than a whole board would be.
     let px = small_picture(mut c, w, h, w.to_f32() / (if b.finder.shelf { 240.0 } else { 500.0 }))
     b.finder.thumbs[i] = ink.image_of(move px, w, h)
-    sift(mut b)
+    if b.finder.query.len() > 0u64 { sift(mut b) }
 }
 
 /// Puts together what the search looks through for card `i`.
@@ -134,6 +172,7 @@ priv fn small_picture(mut c: Board, w: u64, h: u64, most: f32) -> Vec<u32> needs
     let scene = compose(c, Area { x0: 0.0, y0: 0.0, x1: c.w, y1: c.h }, true)
     scene.images = std.mem.replace(mut c.images, [])
     ink.paint(mut px, w, ink.Block { x0: 0, y0: 0, x1: w, y1: h }, scene)
+    c.images = std.mem.replace(mut scene.images, [])
     px
 }
 
@@ -149,7 +188,7 @@ priv fn codes_of(s: str) -> Vec<u32> {
 priv fn lines_of(b: Board) -> Vec<Vec<u32>> {
     let order: Vec<u64> = []
     for i in 0..b.shapes.len() {
-        // Nobody looks for the names lyne came up with.
+        // Nobody looks for the names Nailmark came up with.
         if b.shapes[i].text.len() == 0u64 || (b.shapes[i].kind == .Frame && frame_number(b.shapes[i].text) != 0u32) { continue }
         let j = order.len()
         order.push(i)
@@ -234,8 +273,12 @@ priv fn sift(mut b: Board) {
         // A link from a board to itself leads nowhere.
         if i == 0u64 && b.finder.linking { continue }
         let all = true
-        let known = if b.finder.contents[i].folded.len() > 0u64 { b.finder.contents[i].folded.clone() } else { folded_of(b.finder.contents[i].title) }
-        for w in 0..words.len() { if !holds(known, words[w]) { all = false } }
+        if words.len() > 0u64 {
+            if b.finder.contents[i].folded.len() == 0u64 { refold(mut b, i) }
+            for w in 0..words.len() {
+                if !holds(b.finder.contents[i].folded, words[w]) { all = false; break }
+            }
+        }
         if !all { continue }
         if i == was { b.finder.chosen = b.finder.hits.len() }
         b.finder.hits.push(i)
@@ -264,6 +307,13 @@ priv fn card_area(b: Board, at: u64) -> Area {
     Area { x0: x, y0: y, x1: x + w, y1: y + tall }
 }
 
+priv fn touch_card(mut b: Board, i: u64) {
+    if b.finder.query.len() > 0u64 { b.touch_all(); return }
+    if b.finder.linking && i == 0u64 { return }
+    let at = if b.finder.linking { i - 1u64 } else { i }
+    touch(mut b, grown(card_area(b, at), 4.0 * b.k))
+}
+
 priv fn scroll_to(mut b: Board, y: f32) {
     let last = card_area(b, if b.finder.hits.len() > 0u64 { b.finder.hits.len() - 1u64 } else { 0u64 })
     b.finder.goal = limit(y, 0.0, high(last.y1 + b.finder.scroll.floor() + 28.0 * b.k - b.h, 0.0))
@@ -272,10 +322,10 @@ priv fn scroll_to(mut b: Board, y: f32) {
 priv fn search_area(b: Board) -> Area {
     let w = low(520.0 * b.k, b.w - (if b.own { 350.0 } else { 160.0 }) * b.k)
     let x = ((b.w - w) * 0.5).floor()
-    Area { x0: x, y0: 24.0 * b.k, x1: x + w, y1: 68.0 * b.k }
+    Area { x0: x, y0: BRIM * b.k, x1: x + w, y1: (BRIM + 44.0) * b.k }
 }
 /// The way back to the board: a cross, or an arrow on the left where the window has its own cross.
-priv fn close_area(b: Board) -> Area { if b.own { Area { x0: 26.0 * b.k, y0: 28.0 * b.k, x1: 62.0 * b.k, y1: 64.0 * b.k } } else { Area { x0: b.w - 62.0 * b.k, y0: 28.0 * b.k, x1: b.w - 26.0 * b.k, y1: 64.0 * b.k } } }
+priv fn close_area(b: Board) -> Area { if b.own { Area { x0: 26.0 * b.k, y0: 18.0 * b.k, x1: 62.0 * b.k, y1: 54.0 * b.k } } else { Area { x0: b.w - 62.0 * b.k, y0: 18.0 * b.k, x1: b.w - 26.0 * b.k, y1: 54.0 * b.k } } }
 
 /// The place among the matching cards under `p`.
 priv fn card_at(b: Board, p: Pt) -> Option<u64> {
@@ -654,7 +704,7 @@ priv fn compose_finder(b: Board, a: Area) -> ink.Scene {
     let end = base.x
     if b.finder.query.len() == 0u64 {
         let n = b.finder.cards.len()
-        say(b, if b.finder.adding { "Added to your library. Give it a name, or just press Enter." } else if b.finder.shelf { "Search your library" } else if b.finder.linking { "Which board should it lead to?" } else if n == 1u64 { "Search your board" } else { "Search ${n} boards" }, Pt { x: base.x + 6.0 * k, y: base.y }, 15.0, t.dim, a, false, mut scene)
+        say(b, if b.finder.adding { if s.x1 - s.x0 < 460.0 * k { "Name it or press Enter" } else { "Added to your library. Give it a name, or just press Enter." } } else if b.finder.shelf { "Search your library" } else if b.finder.linking { "Which board should it lead to?" } else if n == 1u64 { "Search boards" } else { "Search ${n} boards" }, Pt { x: base.x + 6.0 * k, y: base.y }, 15.0, t.dim, a, false, mut scene)
     } else {
         // The end of a long search is what is being typed.
         let from = 0u64

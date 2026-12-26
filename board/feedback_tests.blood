@@ -1,0 +1,122 @@
+namespace board
+
+test "commands filter, navigate, dispatch and leave the canvas alone" {
+    let b = fresh()
+    b.key(0x4Bu64, true, false)
+    assert b.typing() && b.sheet == .Commands
+    write(mut b, "ZOO")
+    assert rows(b).len() == 2u64 && rows(b)[0] == ZOOM_IN && rows(b)[1] == ZOOM_OUT
+    b.key(40u64, false, false)
+    assert b.command == 1u64
+    b.key(8u64, false, false)
+    assert b.command == 0u64
+    b.key(27u64, false, false)
+    b.key(0x4Bu64, true, false)
+    write(mut b, "diamond")
+    b.key(13u64, false, false)
+    assert !b.typing() && is_active(b, 5u64)
+    b.moved(at(996.0, 633.0))
+    b.key(0x51u64, false, false)
+    let sheet = sheet_area(b)
+    assert sheet.x1 <= b.w && sheet.y1 <= b.h
+    click(mut b, center(button(b, ERASER)))
+    assert b.tool == .Eraser && b.shapes.len() == 0u64
+}
+
+test "numeric zoom and style transfer use existing view and undo actions" {
+    let b = fresh()
+    click(mut b, center(button(b, LEVEL)))
+    write(mut b, "125%")
+    b.key(13u64, false, false)
+    assert b.glide_zoom == 1.25
+    b.glide_zoom = 0.0
+    draw(mut b, .Rect, at(150.0, 200.0), at(250.0, 300.0))
+    press(mut b, INKS + 4u64)
+    open_commands(mut b)
+    write(mut b, "copy style")
+    b.key(13u64, false, false)
+    assert b.sampled.is_some()
+    press(mut b, INKS + 3u64)
+    open_commands(mut b)
+    write(mut b, "paste style")
+    b.key(13u64, false, false)
+    assert b.shapes[0].style.color == 4u32
+    b.undo()
+    assert b.shapes[0].style.color == 3u32
+}
+
+test "focus removes hit targets and returns to the same tool" {
+    let b = fresh()
+    let p = center(button(b, SELECT))
+    b.key(9u64, false, false)
+    assert b.focus && hit(b, p) == 0u64
+    b.key(9u64, false, false)
+    assert !b.focus && hit(b, p) == SELECT && is_active(b, 9u64)
+}
+
+test "style previews are transient and selection controls follow moves" {
+    provide { std.tasks.PoolTasks } {
+        let b = fresh()
+        let px = Vec.filled<u32>(640000u64, 0u32)
+        draw(mut b, .Rect, at(360.0, 380.0), at(520.0, 460.0))
+        let before = drawn(b)
+        let edits = b.edits
+        assert button(b, STYLE).y1 < 380.0
+        assert stale(mut b, mut px) == 0u64
+        b.moved(center(button(b, INKS + 2u64)))
+        assert b.preview == INKS + 2u64
+        assert stale(mut b, mut px) == 0u64
+        b.left()
+        assert stale(mut b, mut px) == 0u64
+        click(mut b, center(button(b, STYLE)))
+        b.moved(center(button(b, FILLS + 2u64)))
+        assert b.preview == FILLS + 2u64
+        assert stale(mut b, mut px) == 0u64
+        b.key(27u64, false, false)
+        assert b.preview == 0u64 && b.edits == edits && drawn(b) == before
+        assert stale(mut b, mut px) == 0u64
+        drag(mut b, at(360.0, 420.0), at(360.0, 230.0))
+        assert stale(mut b, mut px) == 0u64
+    }
+}
+
+test "tool motion is interruptible and redraws cleanly until idle" {
+    provide { std.tasks.PoolTasks } {
+        let b = fresh()
+        let px = Vec.filled<u32>(640000u64, 0u32)
+        b.animations = true
+        let first = tool_position(b)
+        choose(mut b, .Eraser)
+        assert tool_position(b) == first && b.gliding()
+        assert stale(mut b, mut px) == 0u64
+        b.step(48.0)
+        assert stale(mut b, mut px) == 0u64
+        let current = tool_position(b)
+        assert current > first
+        choose(mut b, .Select)
+        assert near(current, tool_position(b))
+        for _ in 0..10u64 {
+            b.step(16.0)
+            assert stale(mut b, mut px) == 0u64
+        }
+        assert !b.gliding()
+        b.animations = false
+        choose(mut b, .Eraser)
+        assert !b.gliding()
+    }
+}
+
+test "recognition progress clears on release" {
+    provide { std.tasks.PoolTasks } {
+        let b = fresh()
+        let px = Vec.filled<u32>(640000u64, 0u32)
+        b.animations = true
+        by_hand(mut b, oval(at(400.0, 300.0), 90.0, 90.0, 0.0, 0.0), 1.0, 3u32)
+        b.rested(b.now + 300.0)
+        assert b.progress > 0.0 && b.progress < 1.0
+        assert stale(mut b, mut px) == 0u64
+        b.up()
+        assert b.progress == 0.0 && b.shapes[0].kind == .Pen
+        assert stale(mut b, mut px) == 0u64
+    }
+}

@@ -1,5 +1,4 @@
-/// The way of lines and arrows: straight, bent by their middle, or square, turning only at right
-/// angles and going around the shapes they join.
+/// Lines and arrows can bend at the middle, route around shapes or follow a freehand stroke.
 namespace board
 
 /// Where a line begins and ends, and for a square one the corners between, ends included.
@@ -13,10 +12,43 @@ priv struct Dock { bound: bool = false, box: Area, side: u64 = 4, off: f32 = 0.0
 /// How far a square line goes straight on before it may turn, where there is room.
 priv const STUB: f32 = 24.0
 
-priv fn is_square(s: Shape) -> bool { s.kind.straight() && s.style.square != 0u32 }
+priv fn is_square(s: Shape) -> bool { s.kind.straight() && s.style.square == 1u32 }
+priv fn free_path(s: Shape) -> bool { s.kind.straight() && s.style.square == 2u32 }
+
+/// Spread endpoint edits along the stroke, keeping the turns of a loop intact.
+priv fn drawn_course(b: Board, s: Shape) -> Course {
+    let (a, z) = if s.kind == .Arrow { settled(b, s) } else { (s.a, s.z) }
+    let n = s.pts.len()
+    if n < 2u64 { return Course { a, z, pts: [a, z].to_vec() } }
+    let pts = s.pts.clone()
+    let first = pts[0]
+    let last = pts[n - 1u64]
+    for i in 1..n - 1u64 {
+        let t = i.to_f32() / (n - 1u64).to_f32()
+        pts[i].x += (a.x - first.x) * (1.0 - t) + (z.x - last.x) * t
+        pts[i].y += (a.y - first.y) * (1.0 - t) + (z.y - last.y) * t
+    }
+    pts[0] = a
+    pts[n - 1u64] = z
+    Course { a, z, pts }
+}
+
+/// Walk back along the stroke for the arrowhead tangent and the label position.
+priv fn back_along(pts: Vec<Pt>, distance: f32) -> Pt {
+    let i = pts.len() - 1u64
+    let left = distance
+    while i > 0u64 {
+        let d = apart(pts[i], pts[i - 1u64])
+        if d > 0.0 && d >= left { return between(pts[i], pts[i - 1u64], left / d) }
+        left -= d
+        i -= 1u64
+    }
+    pts[0]
+}
 
 /// Works out where `s` goes on the board as it is now.
 priv fn course(b: Board, s: Shape) -> Course {
+    if free_path(s) { return drawn_course(b, s) }
     if is_square(s) { return square_course(b, s) }
     if s.kind != .Arrow { return Course { a: s.a, z: s.z } }
     let ends = settled(b, s)
@@ -250,10 +282,15 @@ priv fn pushed(mut pts: Vec<Pt>, by: f32) {
 }
 
 /// Whether the middle of a line can be dragged.
-priv fn bends(s: Shape) -> bool { !is_square(s) || bar_at(s.pts).is_some() }
+priv fn bends(s: Shape) -> bool { !free_path(s) && (!is_square(s) || bar_at(s.pts).is_some()) }
 
 /// The middle of a line, where it is dragged by and where its words go.
 priv fn halfway_of(s: Shape) -> Pt {
+    if free_path(s) && s.pts.len() > 1u64 {
+        let len = 0.0f32
+        for i in 1..s.pts.len() { len += apart(s.pts[i - 1u64], s.pts[i]) }
+        return back_along(s.pts, len * 0.5)
+    }
     if is_square(s) && s.pts.len() > 1u64 {
         let at = 0u64
         if bar_at(s.pts) is .Some(i) { at = i } else {

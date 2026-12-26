@@ -1,16 +1,16 @@
 /// The library as files: each shape is a small board in the folder `library` next to the boards.
-namespace lyne
+namespace nailmark
 
 priv fn library_dir(home: Home) -> str { "${home.dir}\\library" }
 
 /// Shows every shape in the library, latest first. `added` is the file of one just added, or "".
-priv fn show_library(mut b: board.Board, home: Home, mut fonts: Fonts, added: str) needs { lyne.win.Sys, std.Unsafe, std.sys.Fs } {
+priv fn show_library(mut b: board.Board, home: Home, mut fonts: Fonts, added: str) needs { nailmark.win.Sys, std.Unsafe, std.sys.Fs } {
     let dir = library_dir(home)
     let cards: Vec<board.Card> = []
     let times: Vec<u64> = []
     for e in (try std.sys.Fs.list(dir)).ok() ?? [] {
         let path = "${dir}\\${e.name}"
-        if !has_ending(path, ".lyne") { continue }
+        if !is_ours(path) { continue }
         let (time, when) = changed(path)
         if time == 0u64 { continue }
         if same_path(path, added) { time = 0xFFFFFFFFFFFFFFFFu64 }
@@ -56,12 +56,12 @@ priv fn shelve(home: Home, item: board.Item, other: str) -> str needs { std.sys.
     let dir = library_dir(home)
     let made = try { std.sys.Fs.make_dir_all(dir)?; true } catch { _ => false }
     if !made { return "" }
-    let .Some(path) = free_place(dir, file_name(item.name, other), ".lyne") else { return "" }
+    let .Some(path) = free_place(dir, file_name(item.name, other), ".nail") else { return "" }
     if (try std.sys.Fs.write_atomic(path, item.bytes.view_of())).is_err() { "" } else { path }
 }
 
 /// Adds what is picked to the library, and shows it there for a name.
-priv fn keep_shape(hwnd: u64, mut b: board.Board, home: Home, mut fonts: Fonts) needs { lyne.win.Sys, std.Unsafe, std.sys.Fs } {
+priv fn keep_shape(hwnd: u64, mut b: board.Board, home: Home, mut fonts: Fonts) needs { nailmark.win.Sys, std.Unsafe, std.sys.Fs } {
     let .Some(item) = b.kept() else { return }
     let path = shelve(home, item, "Shape")
     if path.is_empty() { tell(hwnd, "The shape couldn't be added to your library."); return }
@@ -69,7 +69,7 @@ priv fn keep_shape(hwnd: u64, mut b: board.Board, home: Home, mut fonts: Fonts) 
 }
 
 /// Puts the shape in the file `path` on the board.
-priv fn insert_shape(hwnd: u64, mut b: board.Board, path: str) needs { lyne.win.Sys, std.Unsafe, std.sys.Fs } {
+priv fn insert_shape(hwnd: u64, mut b: board.Board, path: str) needs { nailmark.win.Sys, std.Unsafe, std.sys.Fs } {
     if (try std.sys.Fs.read(path)).ok() is .Some(bytes) {
         if board.decode(bytes, b.k) is .Some(saved) {
             b.add_board(saved.board)
@@ -80,7 +80,7 @@ priv fn insert_shape(hwnd: u64, mut b: board.Board, path: str) needs { lyne.win.
 }
 
 /// Adds every shape of an Excalidraw library, and shows them.
-priv fn take_library(hwnd: u64, mut b: board.Board, home: Home, mut fonts: Fonts, bytes: [u8], from: str) needs { lyne.win.Sys, std.Unsafe, std.sys.Fs } {
+priv fn take_library(hwnd: u64, mut b: board.Board, home: Home, mut fonts: Fonts, bytes: [u8], from: str) needs { nailmark.win.Sys, std.Unsafe, std.sys.Fs } {
     let letters = board.excalidraw_letters(bytes)
     for i in 0..letters.len() { teach(mut b, mut fonts, letters[i]) }
     let items = b.library_items(bytes)
@@ -89,16 +89,16 @@ priv fn take_library(hwnd: u64, mut b: board.Board, home: Home, mut fonts: Fonts
     let other = file_name(file[0u64..file.find(".") ?? file.len()].clone(), "Shape")
     for i in 0..items.len() { if !shelve(home, items[i], other).is_empty() { n += 1u64 } }
     show_library(mut b, home, mut fonts, "")
-    if n == 0u64 { tell(hwnd, "There is nothing in this library that lyne can use.") } else if n < items.len() { tell(hwnd, "${items.len() - n} of the ${items.len()} shapes couldn't be added to your library.") }
+    if n == 0u64 { tell(hwnd, "There is nothing in this library that Nailmark can use.") } else if n < items.len() { tell(hwnd, "${items.len() - n} of the ${items.len()} shapes couldn't be added to your library.") }
 }
 
 /// Gives the chosen shape the name that was typed.
-priv fn rename_shape(hwnd: u64, mut b: board.Board) needs { lyne.win.Sys, std.Unsafe, std.sys.Fs } {
+priv fn rename_shape(hwnd: u64, mut b: board.Board) needs { nailmark.win.Sys, std.Unsafe, std.sys.Fs } {
     let i = b.picked_card
     let old = b.card_path(i)
     let name = text_of(b.new_name)
     let wrong = wrong_with(name)
-    let next = "${old[0u64..name_at(old)]}${name}.lyne"
+    let next = "${old[0u64..name_at(old)]}${name}.nail"
     if wrong.is_empty() && !same_path(old, next) && (std.sys.Fs.exists(next) ?? true) { wrong = "There is a shape with that name already." }
     if wrong.is_empty() && (try std.sys.Fs.rename(old, next)).is_err() { wrong = "The shape couldn't be renamed. Another program may be using it." }
     if !wrong.is_empty() { tell(hwnd, wrong); return }
@@ -107,8 +107,8 @@ priv fn rename_shape(hwnd: u64, mut b: board.Board) needs { lyne.win.Sys, std.Un
 }
 
 /// Puts the chosen shape in the Recycle Bin, once the user agrees.
-priv fn discard_shape(hwnd: u64, mut b: board.Board) needs { lyne.win.Sys, std.Unsafe } {
+priv fn discard_shape(hwnd: u64, mut b: board.Board) needs { nailmark.win.Sys, std.Unsafe } {
     let i = b.picked_card
-    if lyne.win.Sys.say(hwnd, wide("Move this shape to the Recycle Bin?\n\n${text_of(b.card_title(i))}"), wide("lyne"), 0x124u32) != 6i32 { return }
+    if nailmark.win.Sys.say(hwnd, wide("Move this shape to the Recycle Bin?\n\n${text_of(b.card_title(i))}"), wide("Nailmark"), 0x124u32) != 6i32 { return }
     if recycle(hwnd, b.card_path(i)) { b.drop_card(i) } else { tell(hwnd, "The shape couldn't be deleted. Another program may be using it.") }
 }

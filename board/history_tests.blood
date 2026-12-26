@@ -1,0 +1,125 @@
+namespace board
+
+test "typing undo groups words, restores selections and branches independently" {
+    provide { std.tasks.PoolTasks } {
+        let b = fresh()
+        let px = Vec.filled<u32>(640000u64, 0u32)
+        choose(mut b, .Select)
+        b.double(at(300.0, 250.0))
+        write(mut b, "hello world")
+        assert stale(mut b, mut px) == 0u64
+        b.key(0x5Au64, true, false)
+        assert b.typing() && b.shapes[0].text == codes_of("hello ") && b.caret == 6u64
+        assert stale(mut b, mut px) == 0u64
+        b.key(0x59u64, true, false)
+        assert b.shapes[0].text == codes_of("hello world")
+        b.key(0x25u64, true, true)
+        assert b.selected_text() == codes_of("world")
+        b.insert_text([65u32])
+        b.undo()
+        assert b.selected_text() == codes_of("world")
+        write(mut b, "again")
+        assert !can_redo(b)
+        b.now = 2000.0
+        write(mut b, "!")
+        press(mut b, UNDO)
+        assert b.shapes[0].text == codes_of("hello again")
+        press(mut b, REDO)
+        assert b.shapes[0].text == codes_of("hello again!")
+        assert stale(mut b, mut px) == 0u64
+        b.settle()
+        assert b.past.len() == 1u64 && !b.typing()
+        b.undo()
+        assert b.shapes.len() == 0u64
+        b.redo()
+        assert b.shapes[0].text == codes_of("hello again!")
+    }
+}
+
+test "caret preserves columns, selects words and handles empty labels" {
+    let b = fresh()
+    choose(mut b, .Select)
+    b.double(at(300.0, 250.0))
+    write(mut b, "abc def\nx\nabc def")
+    b.key(0x26u64, false, false)
+    assert b.caret == 9u64
+    b.key(0x26u64, false, false)
+    assert b.caret == 7u64
+    let l = b.shapes[0].letters[5]
+    b.double(at(l.x, l.y - 2.0))
+    assert b.selected_text() == codes_of("def")
+    b.settle()
+    draw(mut b, .Rect, at(400.0, 400.0), at(600.0, 500.0))
+    edit_text(mut b, 1u64)
+    b.key(0x26u64, false, false)
+    b.key(0x23u64, false, false)
+    assert b.caret == 0u64
+    write(mut b, "label")
+    b.undo()
+    assert b.shapes[1].text.len() == 0u64 && b.typing()
+    b.redo()
+    assert b.shapes[1].text == codes_of("label")
+}
+
+test "caret and deletion keep combining accents, joined emoji, tones and flags together" {
+    let b = fresh()
+    choose(mut b, .Select)
+    b.double(at(300.0, 250.0))
+    let text: Vec<u32> = [101u32, 0x301, 0x1F469, 0x1F3FD, 0x200D, 0x1F4BB, 0x1F1EC, 0x1F1F9, 0x1F1E8, 0x1F1E6]
+    b.insert_text(text)
+    for pos in [8u64, 6, 2, 0] {
+        b.key(0x25u64, false, false)
+        assert b.caret == pos
+    }
+    for pos in [2u64, 6, 8, 10] {
+        b.key(0x27u64, false, false)
+        assert b.caret == pos
+    }
+    b.key(0x08u64, false, false)
+    assert b.shapes[0].text.len() == 8u64
+    b.undo()
+    assert b.shapes[0].text == text && b.anchor == 10u64 && b.caret == 10u64
+    b.key(0x24u64, true, false)
+    b.key(0x2Eu64, false, false)
+    assert b.shapes[0].text.len() == 8u64 && b.shapes[0].text[0] == 0x1F469u32
+}
+
+test "history follows a matching file, preserves redo and rejects a changed version" {
+    let b = fresh()
+    b.id = 101u64
+    draw(mut b, .Rect, at(200.0, 300.0), at(340.0, 360.0))
+    draw(mut b, .Ellipse, at(400.0, 300.0), at(500.0, 400.0))
+    b.undo()
+    let .Some(saved) = decode(encode(b, Place {}).view_of(), 1.0) else { assert false; return }
+    b.turn_saved(Board { id: 202 }, 1234u64, 0u64)
+    assert !b.has_history()
+    draw(mut b, .Diamond, at(200.0, 300.0), at(400.0, 500.0))
+    b.turn_saved(saved.board, 300u64, 1234u64)
+    assert b.shapes.len() == 1u64 && can_undo(b) && can_redo(b)
+    b.redo()
+    assert b.shapes.len() == 2u64 && b.next_id > b.shapes[1].id
+    b.undo()
+    b.undo()
+    assert b.shapes.len() == 0u64
+    b.turn_saved(Board { id: 202 }, 555u64, 301u64)
+    assert !b.has_history()
+}
+
+test "recent undo retains deleted photo sources and evicts the oldest board" {
+    let b = fresh()
+    b.id = 1u64
+    b.add_photo(a_file(100u64), picture(32u64, 20u64), 32u64, 20u64, .None)
+    b.erase_picked()
+    b.trim_photos()
+    b.turn_saved(Board { id: 2 }, 11u64, 0u64)
+    b.turn_saved(Board { id: 1 }, 20u64, 11u64)
+    b.undo()
+    assert b.shapes.len() == 1u64 && b.unread().is_some() && b.photo_file(0u64).len() == 100u64
+    for id in 3..11u64 {
+        draw(mut b, .Rect, at(200.0, 300.0), at(400.0, 500.0))
+        b.turn_saved(Board { id }, id, 0u64)
+        assert b.recent.len() <= RECENT_BOARDS
+    }
+    b.turn_saved(Board { id: 1 }, 20u64, 3u64)
+    assert !b.has_history()
+}

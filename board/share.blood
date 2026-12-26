@@ -89,13 +89,13 @@ priv fn look_of(s: Shape) -> Look {
     out
 }
 
-/// The letters lyne writes with are a little narrower than Excalidraw's.
+/// The letters Nailmark writes with are a little narrower than Excalidraw's.
 priv const LETTER_SHARE: f32 = 0.92
 priv const THEIR_LINE: f32 = 1.25
 
 /// The words of `s`, as an element with its middle at `m`. `on` is the element they belong to, or "".
 priv fn put_text(mut out: Vec<u8>, b: Board, s: Shape, id: str, on: str, groups: Vec<str>, frame: u32, ink: u32) {
-    // Broken into lines where lyne breaks them.
+    // Broken into lines where Nailmark breaks them.
     let lines: Vec<u32> = []
     let left: f32 = 1.0e9
     let right: f32 = -1.0e9
@@ -190,7 +190,7 @@ pub fn Board.excalidraw(b: Board) -> Option<Vec<u8>> {
         }
     }
     let out: Vec<u8> = []
-    put(mut out, "{\"type\":\"excalidraw\",\"version\":2,\"source\":\"lyne\",\"elements\":[")
+    put(mut out, "{\"type\":\"excalidraw\",\"version\":2,\"source\":\"Nailmark\",\"elements\":[")
     let photos: Vec<u64> = []
     for n in 0..list.len() {
         let s = b.shapes[list[n]]
@@ -223,11 +223,11 @@ pub fn Board.excalidraw(b: Board) -> Option<Vec<u8>> {
                     put_hundredths(mut out, hundredths(if marker { 0.5 } else { s.press[std.num.min(i, s.press.len() - 1u64)] }))
                 }
                 // What Excalidraw keeps but doesn't look at, for when the drawing comes back.
-                put(mut out, "],\"simulatePressure\":false,\"roundness\":null,\"customData\":{\"lyneSize\":${s.style.size},\"lyneMarker\":${if marker { "true" } else { "false" }}}}")
+                put(mut out, "],\"simulatePressure\":false,\"roundness\":null,\"customData\":{\"nailmarkSize\":${s.style.size},\"nailmarkMarker\":${if marker { "true" } else { "false" }}}}")
             }
             .Line | .Arrow => {
                 let square = is_square(s) && s.pts.len() > 1u64
-                let pts: Vec<Pt> = if square { s.pts.clone() } else if s.bow != 0.0 { [s.a, halfway_of(s), s.z].to_vec() } else { [s.a, s.z].to_vec() }
+                let pts: Vec<Pt> = if square || (free_path(s) && s.pts.len() > 1u64) { s.pts.clone() } else if s.bow != 0.0 { [s.a, halfway_of(s), s.z].to_vec() } else { [s.a, s.z].to_vec() }
                 e.kind = if s.kind == .Arrow { "arrow" } else { "line" }
                 e.at = line_reach(pts)
                 put_element(mut out, e)
@@ -313,5 +313,5 @@ pub fn Board.excalidraw(b: Board) -> Option<Vec<u8>> {
     .Some(out)
 }
 
-/// Excalidraw's pen makes a line of a given width about this much thicker than lyne's radius for it.
+/// Excalidraw's pen makes a line of a given width about this much thicker than Nailmark's radius for it.
 priv const PEN_SHARE: f32 = 0.34

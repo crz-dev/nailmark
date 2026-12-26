@@ -1,24 +1,30 @@
 /// Boards and pictures as files.
 ///
-/// Every board saves itself. One without a name lives in lyne's own folder as `board.lyne`,
-/// `board-2.lyne` and so on; naming it moves it to a file of the user's choosing. `current.txt`
-/// says which board to open at the next launch, `board.lyne` if there is no such file.
-namespace lyne
+/// Every board saves itself. One without a name lives in Nailmark's own folder as `board.nail`,
+/// `board-2.nail` and so on; naming it moves it to a file of the user's choosing. `current.txt`
+/// says which board to open at the next launch, `board.nail` if there is no such file.
+namespace nailmark
 
 /// Where the board on screen is kept.
 priv struct Home {
-    /// lyne's own folder. Empty if there is none.
+    /// Nailmark's own folder. Empty if there is none.
     dir: str
     path: str
     /// Whether the board may be saved at `path`. If not, a file is there that couldn't be read.
     safe: bool = true
+    stamp: u64 = 0
+    size: u64 = 0
+    conflict: bool = false
+    pending: bool = false
+    /// Checksum of the synchronous save immediately before switching boards.
+    version: u64 = 0
     /// Something to tell the user once the window is up.
     trouble: str = ""
 }
 
 /// A NUL-terminated UTF-16 copy that Windows can keep for the life of the program.
-pub fn wide(s: str) -> u64 needs { lyne.win.Sys, std.Unsafe } {
-    let at = lyne.win.Sys.alloc(0x40u32, (s.len() + 1u64) * 2u64)
+pub fn wide(s: str) -> u64 needs { nailmark.win.Sys, std.Unsafe } {
+    let at = nailmark.win.Sys.alloc(0x40u32, (s.len() + 1u64) * 2u64)
     let p = std.ffi.MutPtr.from_raw<u16>(at)
     let n = 0u64
     for c in s.chars() {
@@ -35,7 +41,7 @@ pub fn wide(s: str) -> u64 needs { lyne.win.Sys, std.Unsafe } {
     at
 }
 
-priv fn tell(hwnd: u64, text: str) needs { lyne.win.Sys, std.Unsafe } { let _ = lyne.win.Sys.say(hwnd, wide(text), wide("lyne"), 0x30u32) }
+priv fn tell(hwnd: u64, text: str) needs { nailmark.win.Sys, std.Unsafe } { let _ = nailmark.win.Sys.say(hwnd, wide(text), wide("Nailmark"), 0x30u32) }
 
 // ---- Names ----
 
@@ -61,27 +67,39 @@ priv fn has(path: str, at: u64, part: str) -> bool {
 priv fn small(c: u8) -> u8 { if c >= 0x41u8 && c <= 0x5Au8 { c + 32u8 } else { c } }
 priv fn same_path(a: str, b: str) -> bool { a.len() == b.len() && has(a, 0u64, b) }
 
-/// The last part of a path, without `.lyne`.
+/// How board files end. Nailmark was called lyne before: files from then are the same inside, open
+/// like any other and keep their names.
+priv const ENDING: str = ".nail"
+priv const OLD_ENDING: str = ".lyne"
+
+priv fn is_ours(path: str) -> bool { has_ending(path, ENDING) || has_ending(path, OLD_ENDING) }
+
+/// How long `path` is without the ending of a board.
+priv fn bare(path: str) -> u64 {
+    if has_ending(path, ENDING) { path.len() - ENDING.len() } else if has_ending(path, OLD_ENDING) { path.len() - OLD_ENDING.len() } else { path.len() }
+}
+
+/// The last part of a path, without the ending of a board.
 priv fn name_of(path: str) -> str {
-    let end = path.len()
     let from = name_at(path)
-    if end > from + 5u64 && has(path, end - 5u64, ".lyne") { end -= 5u64 }
+    let end = bare(path)
+    if end <= from { end = path.len() }
     path[from..end].clone()
 }
 
-/// Whether `path` is one of the names lyne gives by itself: `board.lyne`, `board-2.lyne`, ...
+/// Whether `path` is one of the names Nailmark gives by itself: `board.nail`, `board-2.nail`, ...
 priv fn is_untitled(home: Home, path: str) -> bool {
     let start = "${home.dir}\\board"
-    if home.dir.is_empty() || path.len() < start.len() + 5u64 { return false }
-    let end = path.len() - 5u64
-    if !has(path, 0u64, start) || !has(path, end, ".lyne") { return false }
+    if home.dir.is_empty() || !is_ours(path) { return false }
+    let end = bare(path)
+    if end < start.len() || !has(path, 0u64, start) { return false }
     if end == start.len() { return true }
     if end < start.len() + 2u64 || path.byte(start.len()) != 0x2Du8 { return false }
     for i in start.len() + 1u64..end { if path.byte(i) < 0x30u8 || path.byte(i) > 0x39u8 { return false } }
     true
 }
 
-priv fn untitled(dir: str, n: u64) -> str { if n <= 1u64 { "${dir}\\board.lyne" } else { "${dir}\\board-${n}.lyne" } }
+priv fn untitled(dir: str, n: u64) -> str { if n <= 1u64 { "${dir}\\board.nail" } else { "${dir}\\board-${n}.nail" } }
 
 /// A file name for a new board, not used so far.
 priv fn free_name(dir: str) -> Option<str> needs { std.sys.Fs } {
@@ -93,14 +111,14 @@ priv fn free_name(dir: str) -> Option<str> needs { std.sys.Fs } {
     .None
 }
 
-priv fn name_window(hwnd: u64, home: Home, failing: bool) needs { lyne.win.Sys, std.Unsafe } {
-    let title = if is_untitled(home, home.path) || home.path.is_empty() { "lyne" } else { "${name_of(home.path)} - lyne" }
-    if !home.safe { title = "${title} (autosave is off: the saved board can't be opened)" } else if failing { title = "${title} (couldn't save, trying again)" }
-    let _ = lyne.win.Sys.title(hwnd, wide(title))
+priv fn name_window(hwnd: u64, home: Home, failing: bool) needs { nailmark.win.Sys, std.Unsafe } {
+    let title = if is_untitled(home, home.path) || home.path.is_empty() { "Nailmark" } else { "${name_of(home.path)} - Nailmark" }
+    if !home.safe { title = "${title} (autosave is off: the saved board can't be opened)" } else if home.conflict { title = "${title} (couldn't save: file changed outside Nailmark)" } else if failing { title = "${title} (couldn't save, trying again)" }
+    let _ = nailmark.win.Sys.title(hwnd, wide(title))
 }
 
 /// Puts the board's name on the menu button.
-priv fn name_board(mut b: board.Board, mut fonts: Fonts, home: Home) needs { lyne.win.Sys, std.Unsafe } {
+priv fn name_board(mut b: board.Board, mut fonts: Fonts, home: Home) needs { nailmark.win.Sys, std.Unsafe } {
     let name = if is_untitled(home, home.path) || home.path.is_empty() { "" } else { name_of(home.path) }
     for c in name.chars() { teach(mut b, mut fonts, board.INTERFACE + c) }
     b.call_it(name)
@@ -108,20 +126,99 @@ priv fn name_board(mut b: board.Board, mut fonts: Fonts, home: Home) needs { lyn
 
 // ---- Saving and opening ----
 
-/// lyne's folder. `LYNE_DATA` overrides it, which the test scripts use to stay away from real
+/// Nailmark's folder. `NAILMARK_DATA` overrides it, which the test scripts use to stay away from real
 /// drawings.
 priv fn folder() -> Option<str> needs { std.sys.Env } {
-    if std.sys.Env.var("LYNE_DATA") is .Some(dir) { return .Some(dir) }
+    if std.sys.Env.var("NAILMARK_DATA") is .Some(dir) { return .Some(dir) }
     let .Some(base) = std.sys.Env.var("LOCALAPPDATA") else { return .None }
-    .Some("${base}\\lyne")
+    .Some("${base}\\Nailmark")
 }
 
-/// Writes the board, replacing the old file only once the new one is complete.
-priv fn save(home: Home, b: board.Board, place: board.Place) -> bool needs { std.sys.Fs } {
-    let bytes = board.encode(b, place)
+/// The first time Nailmark starts where lyne has been, brings over what lyne kept in its own folder.
+/// Everything is copied and lyne's folder is left as it was. The copies get their place all at once,
+/// so half of them never pass for all. Returns something to tell the user, or "".
+priv fn move_in() -> str needs { nailmark.win.Sys, std.Unsafe, std.sys.Fs, std.sys.Env } {
+    if std.sys.Env.var("NAILMARK_DATA").is_some() { return "" }
+    let .Some(base) = std.sys.Env.var("LOCALAPPDATA") else { return "" }
+    let old = "${base}\\lyne"
+    let dir = "${base}\\Nailmark"
+    if (std.sys.Fs.exists(dir) ?? true) || !(std.sys.Fs.exists(old) ?? false) { return "" }
+    let part = "${dir}.${std.perf.now_ns()}.moving"
+    let ok = copy_boards(old, part) && copy_boards("${old}\\library", "${part}\\library")
+    for list in ["current.txt", "boards.txt", "recovery.txt"] {
+        if !ok || !(std.sys.Fs.exists("${old}\\${list}") ?? false) { continue }
+        let .Some(text) = (try std.sys.Fs.read_text("${old}\\${list}")).ok() else { ok = false; continue }
+        let out = ""
+        for line in text.lines() {
+            // Boards in lyne's folder have moved along. Named ones elsewhere are where they were.
+            let here = line.len() > old.len() + 1u64 && has(line, 0u64, "${old}\\")
+            let path = if here { "${dir}${line[old.len()..bare(line)]}${ENDING}" } else { line.clone() }
+            out = if out.is_empty() { path } else { "${out}\n${path}" }
+        }
+        ok = (try std.sys.Fs.write_atomic("${part}\\${list}", std.bytes.of_str(out))).is_ok()
+    }
+    // What was read in pictures and handwriting. Without it, it is only read again.
+    let _ = copy_file("${old}\\words.txt", "${part}\\words.txt")
+    if ok && (try std.sys.Fs.rename(part, dir)).is_ok() { return "" }
+    "Your boards from lyne couldn't be brought over. They are still where they were:\n\n${old}\n\nOpen them from there with Ctrl+O."
+}
+
+/// Copies the boards in the folder `from` to the new folder `to`, with the ending they have now.
+priv fn copy_boards(from: str, to: str) -> bool needs { nailmark.win.Sys, std.Unsafe, std.sys.Fs } {
+    if !(std.sys.Fs.exists(from) ?? true) { return true }
+    let .Some(all) = (try std.sys.Fs.list(from)).ok() else { return false }
+    if (try std.sys.Fs.make_dir_all(to)).is_err() { return false }
+    for e in all {
+        if has_ending(e.name, OLD_ENDING) && !copy_file("${from}\\${e.name}", "${to}\\${e.name[0u64..bare(e.name)]}${ENDING}") { return false }
+    }
+    true
+}
+
+/// Copies a file, along with when it last changed, which is what boards are sorted by.
+priv fn copy_file(from: str, to: str) -> bool needs { nailmark.win.Sys, std.Unsafe } {
+    let a = wide(from)
+    let z = wide(to)
+    let ok = nailmark.win.Sys.copy_whole(a, z, 1i32) != 0i32
+    let _ = nailmark.win.Sys.free(a)
+    let _ = nailmark.win.Sys.free(z)
+    ok
+}
+
+/// Remember the file version before reading or immediately after publishing.
+priv fn track_file(mut home: Home) needs { nailmark.win.Sys, std.Unsafe } {
+    home.stamp = 0u64
+    home.size = 0u64
+    if facts_of(home.path) is .Some(f) { home.stamp = f.time; home.size = f.size }
+}
+
+priv fn unchanged(home: Home) -> bool needs { nailmark.win.Sys, std.Unsafe, std.sys.Fs } {
+    if facts_of(home.path) is .Some(f) { return home.stamp == f.time && home.size == f.size }
+    home.stamp == 0u64 && !(std.sys.Fs.exists(home.path) ?? true)
+}
+
+priv fn staging(home: Home) -> str { "${home.path}.${std.perf.now_ns()}.saving" }
+
+/// Check again after writing, immediately before publishing the completed file.
+priv fn publish(mut home: Home, part: str) -> bool needs { nailmark.win.Sys, std.Unsafe, std.sys.Fs } {
+    let from = wide(part)
+    let to = wide(home.path)
+    home.conflict = !unchanged(home)
+    let ok = !home.conflict && nailmark.win.Sys.replace(from, to, if home.stamp == 0u64 { 0u32 } else { 1u32 }) != 0i32
+    if ok { track_file(mut home); home.pending = false } else { let _ = nailmark.win.Sys.remove(from) }
+    let _ = nailmark.win.Sys.free(from)
+    let _ = nailmark.win.Sys.free(to)
+    ok
+}
+
+priv fn save(mut home: Home, b: board.Board, place: board.Place) -> bool needs { std.sys.Fs, nailmark.win.Sys, std.Unsafe } {
+    if !home.safe || !unchanged(home) { home.conflict = true; return false }
+    let part = staging(home)
     try {
         if is_untitled(home, home.path) { std.sys.Fs.make_dir_all(home.dir)? }
-        std.sys.Fs.write_atomic(home.path, bytes.view_of())?
+        let bytes = board.encode(b, place)
+        std.sys.Fs.write_atomic(part, bytes.view_of())?
+        if !publish(mut home, part) { return false }
+        home.version = std.bytes.load_u64_le(bytes.view_of(), bytes.len() - 8u64)
         true
     } catch { _ => false }
 }
@@ -138,8 +235,8 @@ priv fn remember(dir: str, path: str) -> bool needs { std.sys.Fs } {
 }
 
 /// The file named on the command line, as Explorer does for a double-clicked board, or "".
-priv fn asked_for() -> str needs { lyne.win.Sys, std.Unsafe } {
-    let line = read_wide(lyne.win.Sys.command_line())
+priv fn asked_for() -> str needs { nailmark.win.Sys, std.Unsafe } {
+    let line = read_wide(nailmark.win.Sys.command_line())
     // The program comes first, in quotes if its path has spaces.
     let end = if line.starts_with("\"") { line.find_from("\"", 1u64) ?? line.len() } else { line.find(" ") ?? line.len() }
     let from = end + 1u64
@@ -154,42 +251,48 @@ priv fn asked_for() -> str needs { lyne.win.Sys, std.Unsafe } {
     if to <= from { return "" }
     let path = line[from..to].clone()
     if path == "-new" || path == "-snip" || path == "-over" { return path }
-    // Relative to where lyne was started from, which it may not be later on.
+    // Relative to where Nailmark was started from, which it may not be later on.
     let room = 32768u64
-    let out = lyne.win.Sys.alloc(0x40u32, room * 2u64)
-    let n = lyne.win.Sys.full_path(wide(path), room.to_u32(), out, 0u64).to_u64()
+    let out = nailmark.win.Sys.alloc(0x40u32, room * 2u64)
+    let n = nailmark.win.Sys.full_path(wide(path), room.to_u32(), out, 0u64).to_u64()
     if n == 0u64 || n >= room { return path.clone() }
     read_wide(out)
 }
 
 /// The board to start with, and where it is kept. `given` is a file asked for, or "".
-priv fn first_board(k: f32, given: str) -> (board.Saved, Home) needs { std.sys.Fs, std.sys.Env } {
+priv fn first_board(k: f32, given: str) -> (board.Saved, Home) needs { std.sys.Fs, std.sys.Env, nailmark.win.Sys, std.Unsafe } {
     let dir = folder() ?? ""
     let blank = board.Saved { board: board.Board.new(k), place: board.Place {} }
     if dir.is_empty() { return (blank, Home { dir, path: "", safe: false }) }
     let trouble = ""
     if !given.is_empty() {
+        let requested = Home { dir: dir.clone(), path: given.clone() }
+        track_file(mut requested)
         if (try std.sys.Fs.read(given)).ok() is .Some(bytes) {
-            if board.decode(bytes, k) is .Some(saved) { return (saved, Home { dir, path: given.clone() }) }
-            trouble = "This file isn't a lyne board, or it is damaged. It hasn't been changed.\n\n${given}"
+            if board.decode(bytes, k) is .Some(saved) { return (saved, requested) }
+            trouble = "This file isn't a Nailmark board, or it is damaged. It hasn't been changed.\n\n${given}"
         } else {
             trouble = "This file couldn't be read:\n\n${given}"
         }
     }
     let path = (try std.sys.Fs.read_text("${dir}\\current.txt")).ok() ?? ""
     let home = Home { dir: dir.clone(), path: if path.is_empty() { untitled(dir, 1u64) } else { path }, trouble }
+    track_file(mut home)
     if is_untitled(home, home.path) {
         let (saved, safe) = open_untitled(home.path, k)
         home.safe = safe
+        if safe && !(std.sys.Fs.exists(home.path) ?? true) { home.stamp = 0u64; home.size = 0u64 }
         return (saved, home)
     }
     if (try std.sys.Fs.read(home.path)).ok() is .Some(bytes) {
         if board.decode(bytes, k) is .Some(saved) { return (saved, home) }
     }
     let first = if home.trouble.is_empty() { "" } else { "${home.trouble}\n\n" }
-    home.trouble = "${first}This board couldn't be opened:\n\n${home.path}\n\nlyne has left it as it is and started a new one."
+    home.trouble = "${first}This board couldn't be opened:\n\n${home.path}\n\nNailmark has left it as it is and started a new one."
     if free_name(dir) is .Some(free) {
         home.path = free
+        home.stamp = 0u64
+        home.size = 0u64
         let _ = remember(dir, home.path)
     } else {
         home.safe = false
@@ -197,7 +300,7 @@ priv fn first_board(k: f32, given: str) -> (board.Saved, Home) needs { std.sys.F
     (blank, home)
 }
 
-/// Opens a board from lyne's own folder. One that is damaged is moved aside, never overwritten.
+/// Opens a board from Nailmark's own folder. One that is damaged is moved aside, never overwritten.
 /// The flag is false if a file is there but could be neither read nor moved.
 priv fn open_untitled(path: str, k: f32) -> (board.Saved, bool) needs { std.sys.Fs } {
     let blank = board.Saved { board: board.Board.new(k), place: board.Place {} }
@@ -206,7 +309,7 @@ priv fn open_untitled(path: str, k: f32) -> (board.Saved, bool) needs { std.sys.
     let .Some(bytes) = (try std.sys.Fs.read(path)).ok() else { return (blank, false) }
     if board.decode(bytes, k) is .Some(saved) { return (saved, true) }
     for i in 1..100u64 {
-        let aside = "${path[0u64..path.len() - 5u64]}-unreadable-${i}.lyne"
+        let aside = "${path[0u64..bare(path)]}-unreadable-${i}.nail"
         if std.sys.Fs.exists(aside) ?? true { continue }
         let moved = try { std.sys.Fs.rename(path, aside)?; true } catch { _ => false }
         return (blank, moved)
@@ -215,35 +318,44 @@ priv fn open_untitled(path: str, k: f32) -> (board.Saved, bool) needs { std.sys.
 }
 
 /// Keeps a board whose own file is out of reach, and opens this copy at the next launch.
-priv fn rescue(home: Home, b: board.Board, place: board.Place) needs { std.sys.Fs } {
-    let .Some(path) = free_name(home.dir) else { return }
-    if save(Home { dir: home.dir.clone(), path: path.clone() }, b, place) { let _ = remember(home.dir, path) }
+priv fn rescue(home: Home, b: board.Board, place: board.Place) -> bool needs { std.sys.Fs, nailmark.win.Sys, std.Unsafe } {
+    if home.dir.is_empty() { return false }
+    let .Some(path) = free_name(home.dir) else { return false }
+    let copy = Home { dir: home.dir.clone(), path: path.clone() }
+    if !save(mut copy, b, place) { return false }
+    let _ = remember(home.dir, path)
+    let _ = try std.sys.Fs.write_atomic("${home.dir}\\recovery.txt", std.bytes.of_str(path))
+    true
 }
 
 /// Does what was asked for. `given` is the file to open, or "" to ask for one. Returns whether the board on screen has just been saved or replaced.
-priv fn see_to(hwnd: u64, mut b: board.Board, mut home: Home, mut fonts: Fonts, wanted: board.Wanted, given: str, place: board.Place) -> bool needs { lyne.win.Sys, std.Unsafe, std.sys.Fs } {
+priv fn see_to(hwnd: u64, mut b: board.Board, mut home: Home, mut fonts: Fonts, wanted: board.Wanted, given: str, place: board.Place) -> bool needs { nailmark.win.Sys, std.Unsafe, std.sys.Fs } {
     let auto = is_untitled(home, home.path)
-    if wanted == .Save && home.safe && !auto {
-        if save(home, b, place) { return true }
-        tell(hwnd, "The board couldn't be saved. lyne will keep trying.")
+    if wanted == .Save && home.safe && !auto && !home.conflict {
+        if save(mut home, b, place) { return true }
+        if home.conflict { tell(hwnd, "The file changed outside Nailmark. Use Ctrl+Shift+S to save a copy.") } else { tell(hwnd, "The board couldn't be saved. Nailmark will keep trying.") }
         return false
     }
     if wanted == .Save || wanted == .SaveAs {
-        let first = if auto || home.path.is_empty() { "board.lyne" } else { home.path.clone() }
-        let .Some(path) = ask_where(hwnd, true, "Save this board as", "lyne board|*.lyne|", "lyne", first, "") else { return false }
+        let first = if auto || home.path.is_empty() { "board.nail" } else { home.path.clone() }
+        let .Some(path) = ask_where(hwnd, true, "Save this board as", "Nailmark board|*.nail|", "nail", first, "") else { return false }
         let next = Home { dir: home.dir.clone(), path }
         // This makes a second board of one that has a file already, so it gets a number of its own.
         let was = b.id
         if !auto && !home.path.is_empty() && !same_path(home.path, next.path) { b.id = new_number() }
-        // Naming it after the very file that couldn't be read replaces that file, which Windows has
-        // already asked about.
-        if !save(next, b, place) {
+        // Save As to the original path still needs the version check.
+        if same_path(home.path, next.path) {
+            next.stamp = home.stamp
+            next.size = home.size
+            if !home.safe { tell(hwnd, "Choose another file to keep the original safe."); return false }
+        } else { track_file(mut next) }
+        if !save(mut next, b, place) {
             b.id = was
             tell(hwnd, "The board couldn't be saved there. Try another folder.")
             return false
         }
-        // The board has moved: what is left in lyne's folder would only be an old copy of it.
-        if remember(home.dir, next.path) && auto && home.safe && !same_path(home.path, next.path) { let _ = lyne.win.Sys.remove(wide(home.path)) }
+        // The board has moved: what is left in Nailmark's folder would only be an old copy of it.
+        if remember(home.dir, next.path) && auto && home.safe && unchanged(home) && !same_path(home.path, next.path) { let _ = nailmark.win.Sys.remove(wide(home.path)) }
         home = next
         return true
     }
@@ -254,18 +366,20 @@ priv fn see_to(hwnd: u64, mut b: board.Board, mut home: Home, mut fonts: Fonts, 
         picked = given.clone()
     } else if wanted == .Open {
         let start = if home.path.is_empty() { "" } else { home.path[0u64..name_at(home.path)].clone() }
-        let .Some(path) = ask_where(hwnd, false, "Open a board", "Boards|*.lyne;*.excalidraw;*.excalidrawlib|", "lyne", "", start) else { return false }
+        let .Some(path) = ask_where(hwnd, false, "Open a board", "Boards|*.nail;*.lyne;*.excalidraw;*.excalidrawlib|", "nail", "", start) else { return false }
         if home.safe && same_path(path, home.path) { return false }
         picked = path
     }
     // Nothing leaves the screen before it is safely in its file.
-    if if home.safe { !save(home, b, place) } else { !b.is_empty() } {
-        tell(hwnd, "This board isn't saved yet, so lyne has kept it open. Press Ctrl+S to save it somewhere first.")
+    if if home.safe { !save(mut home, b, place) } else { !b.is_empty() } {
+        tell(hwnd, "This board isn't saved yet, so Nailmark has kept it open. Press Ctrl+S to save it somewhere first.")
         return false
     }
     let next = board.Board.new(b.k)
     let taken = false
+    let opened = Home { dir: home.dir.clone(), path: picked.clone() }
     if wanted == .Open {
+        track_file(mut opened)
         let .Some(bytes) = (try std.sys.Fs.read(picked)).ok() else {
             tell(hwnd, "That file couldn't be read. Another program may be using it.")
             return false
@@ -275,7 +389,7 @@ priv fn see_to(hwnd: u64, mut b: board.Board, mut home: Home, mut fonts: Fonts, 
             return false
         }
         if board.is_excalidraw(bytes) {
-            // It becomes a new lyne board. The Excalidraw file itself is left alone.
+            // It becomes a new Nailmark board. The Excalidraw file itself is left alone.
             if !take_in(mut next, mut fonts, bytes) {
                 tell(hwnd, "This Excalidraw file is damaged. It hasn't been changed.")
                 return false
@@ -283,9 +397,10 @@ priv fn see_to(hwnd: u64, mut b: board.Board, mut home: Home, mut fonts: Fonts, 
             taken = true
         } else {
             let .Some(saved) = board.decode(bytes, b.k) else {
-                tell(hwnd, "That file isn't a board lyne can open, or it is damaged. It hasn't been changed.")
+                tell(hwnd, "That file isn't a board Nailmark can open, or it is damaged. It hasn't been changed.")
                 return false
             }
+            opened.version = std.bytes.load_u64_le(bytes, bytes.len() - 8u64)
             next = saved.board
         }
     }
@@ -299,18 +414,19 @@ priv fn see_to(hwnd: u64, mut b: board.Board, mut home: Home, mut fonts: Fonts, 
     }
     if !home.path.is_empty() { note_board(home.dir, home.path) }
     // An untitled board nothing was drawn on is not worth keeping.
-    let spare = if auto && home.safe && b.is_empty() { home.path.clone() } else { "" }
-    home = Home { dir: home.dir.clone(), path: picked }
-    b.turn_to(move next)
+    let previous = home.version
+    let spare = if auto && home.safe && b.is_empty() && !b.has_history() { home.path.clone() } else { "" }
+    home = if wanted == .New || taken { Home { dir: home.dir.clone(), path: picked } } else { opened }
+    b.turn_saved(move next, previous, home.version)
     if taken { b.show_all() }
     // A new board gets its file at once, so its name is taken.
-    if wanted == .New || taken { let _ = save(home, b, place) }
-    if remember(home.dir, home.path) && !spare.is_empty() { let _ = lyne.win.Sys.remove(wide(spare)) }
+    if wanted == .New || taken { home.pending = !save(mut home, b, place) }
+    if !home.pending && remember(home.dir, home.path) && !spare.is_empty() { let _ = nailmark.win.Sys.remove(wide(spare)) }
     true
 }
 
 /// Fills an empty board from an Excalidraw file, reading the letters it needs first.
-priv fn take_in(mut b: board.Board, mut fonts: Fonts, bytes: [u8]) -> bool needs { lyne.win.Sys, std.Unsafe } {
+priv fn take_in(mut b: board.Board, mut fonts: Fonts, bytes: [u8]) -> bool needs { nailmark.win.Sys, std.Unsafe } {
     let letters = board.excalidraw_letters(bytes)
     for i in 0..letters.len() { teach(mut b, mut fonts, letters[i]) }
     b.add_excalidraw(bytes)
@@ -337,10 +453,10 @@ priv fn picture_file(mut b: board.Board, i: u64) -> Vec<u8> needs { std.tasks.Ta
 }
 
 /// Saves every frame by itself: as pictures named after them, or as one PDF with a page for each.
-priv fn save_frames(hwnd: u64, mut b: board.Board, home: Home) needs { lyne.win.Sys, std.Unsafe, std.tasks.Tasks, std.sys.Fs } {
+priv fn save_frames(hwnd: u64, mut b: board.Board, home: Home) needs { nailmark.win.Sys, std.Unsafe, std.tasks.Tasks, std.sys.Fs } {
     let count = b.frame_count()
     if count == 0u64 { return }
-    let first = if is_untitled(home, home.path) || home.path.is_empty() { "lyne" } else { name_of(home.path) }
+    let first = if is_untitled(home, home.path) || home.path.is_empty() { "Nailmark" } else { name_of(home.path) }
     let .Some((name, kind)) = ask_kind(hwnd, true, "Save every frame", "PNG pictures|*.png|SVG drawings|*.svg|PDF with a page for each|*.pdf|", "", first, "") else { return }
     let (path, i) = ended(name, std.num.min(kind, 3u64))
     if i == 3u64 { tell(hwnd, "Frames can be saved as PNG, SVG or PDF. For an Excalidraw file, save the whole board."); return }
@@ -365,9 +481,9 @@ priv fn save_frames(hwnd: u64, mut b: board.Board, home: Home) needs { lyne.win.
         if std.sys.Fs.exists(to) ?? false { old += 1u64 }
         paths.push(to)
     }
-    if old > 0u64 && lyne.win.Sys.say(hwnd, wide("${if old == 1u64 { "One of these pictures is" } else { "${old} of these pictures are" }} there already. Replace?
+    if old > 0u64 && nailmark.win.Sys.say(hwnd, wide("${if old == 1u64 { "One of these pictures is" } else { "${old} of these pictures are" }} there already. Replace?
 
-${base} - ..."), wide("lyne"), 0x134u32) != 6i32 {
+${base} - ..."), wide("Nailmark"), 0x134u32) != 6i32 {
         b.pick_none()
         return
     }
@@ -386,18 +502,18 @@ priv fn is_among(paths: Vec<str>, path: str) -> bool {
 }
 
 /// Asks before replacing a file the dialog didn't know about.
-priv fn may_replace(hwnd: u64, path: str) -> bool needs { lyne.win.Sys, std.Unsafe, std.sys.Fs } {
-    !(std.sys.Fs.exists(path) ?? false) || lyne.win.Sys.say(hwnd, wide("There is a file with this name already. Replace it?\n\n${path}"), wide("lyne"), 0x134u32) == 6i32
+priv fn may_replace(hwnd: u64, path: str) -> bool needs { nailmark.win.Sys, std.Unsafe, std.sys.Fs } {
+    !(std.sys.Fs.exists(path) ?? false) || nailmark.win.Sys.say(hwnd, wide("There is a file with this name already. Replace it?\n\n${path}"), wide("Nailmark"), 0x134u32) == 6i32
 }
 
 /// Saves what is picked, or the whole board, as a picture or an Excalidraw file of the user's choosing.
-priv fn save_picture(hwnd: u64, mut b: board.Board) needs { lyne.win.Sys, std.Unsafe, std.tasks.Tasks, std.sys.Fs } {
+priv fn save_picture(hwnd: u64, mut b: board.Board) needs { nailmark.win.Sys, std.Unsafe, std.tasks.Tasks, std.sys.Fs } {
     if b.is_empty() {
         tell(hwnd, "There is nothing on the board to save yet.")
         return
     }
     // A frame has a name of its own.
-    let first = file_name(text_of(b.framed_name()), "lyne")
+    let first = file_name(text_of(b.framed_name()), "Nailmark")
     let .Some((name, kind)) = ask_kind(hwnd, true, "Save as a picture", "${PICTURES}Excalidraw drawing|*.excalidraw|", "", first, "") else { return }
     // The dialog would only ever add the first ending, whichever kind is chosen, and has only asked
     // about the name as it was typed.
@@ -412,22 +528,22 @@ priv fn save_picture(hwnd: u64, mut b: board.Board) needs { lyne.win.Sys, std.Un
 /// Asks for a file. `kinds` holds pairs of a name and a pattern, each followed by `|`; `first` is
 /// the suggested name and `start` the folder to begin in. `.None` if it was called off. The
 /// dialog's library is loaded here, not with the program, because it would slow every launch down.
-priv fn ask_where(hwnd: u64, saving: bool, title: str, kinds: str, ending: str, first: str, start: str) -> Option<str> needs { lyne.win.Sys, std.Unsafe } {
+priv fn ask_where(hwnd: u64, saving: bool, title: str, kinds: str, ending: str, first: str, start: str) -> Option<str> needs { nailmark.win.Sys, std.Unsafe } {
     let .Some((path, _)) = ask_kind(hwnd, saving, title, kinds, ending, first, start) else { return .None }
     .Some(path)
 }
 
 /// The same, also telling which of `kinds` was picked, counting from 1.
-priv fn ask_kind(hwnd: u64, saving: bool, title: str, kinds: str, ending: str, first: str, start: str) -> Option<(str, u64)> needs { lyne.win.Sys, std.Unsafe } {
-    let library = lyne.win.Sys.load(wide("comdlg32.dll"))
+priv fn ask_kind(hwnd: u64, saving: bool, title: str, kinds: str, ending: str, first: str, start: str) -> Option<(str, u64)> needs { nailmark.win.Sys, std.Unsafe } {
+    let library = nailmark.win.Sys.load(wide("comdlg32.dll"))
     if library == 0u64 { return .None }
     let name: Vec<u8> = std.bytes.of_str(if saving { "GetSaveFileNameW" } else { "GetOpenFileNameW" })
     name.push(0u8)
-    let ask = lyne.win.Sys.address(library, name)
+    let ask = nailmark.win.Sys.address(library, name)
     if ask == 0u64 { return .None }
     // Room for a long path, starting with the suggestion.
     let most = 4096u64
-    let file = lyne.win.Sys.alloc(0x40u32, most * 2u64)
+    let file = nailmark.win.Sys.alloc(0x40u32, most * 2u64)
     let path = std.ffi.MutPtr.from_raw<u16>(file)
     if first.len() < most {
         let from = std.ffi.MutPtr.from_raw<u16>(wide(first))
@@ -441,7 +557,7 @@ priv fn ask_kind(hwnd: u64, saving: bool, title: str, kinds: str, ending: str, f
     let cells = std.ffi.MutPtr.from_raw<u16>(filter)
     for i in 0..kinds.len() { if kinds.byte(i) == 0x7Cu8 { cells.write_at(i, 0u16) } }
     // OPENFILENAMEW, as 64-bit words.
-    let form = lyne.win.Sys.alloc(0x40u32, 152u64)
+    let form = nailmark.win.Sys.alloc(0x40u32, 152u64)
     let words = std.ffi.MutPtr.from_raw<u64>(form)
     words.write_at(0u64, 152u64)
     words.write_at(1u64, hwnd)
@@ -454,7 +570,7 @@ priv fn ask_kind(hwnd: u64, saving: bool, title: str, kinds: str, ending: str, f
     // Only folders that exist. Ask before replacing a file, or only take files that exist.
     words.write_at(12u64, if saving { 0x8080Eu64 } else { 0x8180Cu64 })
     if !ending.is_empty() { words.write_at(13u64, wide(ending)) }
-    if lyne.win.Sys.call(ask, form, 0u32, 0u64, 0i64).to_u64() & 0xFFFFFFFFu64 == 0u64 { return .None }
+    if nailmark.win.Sys.call(ask, form, 0u32, 0u64, 0i64).to_u64() & 0xFFFFFFFFu64 == 0u64 { return .None }
     .Some((read_wide(file), words.read_at(5u64) >> 32u64))
 }
 

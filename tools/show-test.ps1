@@ -3,7 +3,7 @@ param([string]$Keep)
 $ErrorActionPreference = 'Stop'
 $src = Get-Content "$PSScriptRoot\boards-test.ps1" -Raw
 $from = $src.IndexOf('$src = Get-Content'); $to = $src.IndexOf("`ntry {")
-Invoke-Expression $src.Substring($from, $to - $from).Replace('lyne-boards-', 'lyne-show-').Replace('$PSScriptRoot', $PSScriptRoot)
+Invoke-Expression $src.Substring($from, $to - $from).Replace('nailmark-boards-', 'nailmark-show-').Replace('$PSScriptRoot', $PSScriptRoot)
 Add-Type -Name Glass -Namespace W -MemberDefinition @'
 [StructLayout(LayoutKind.Sequential)] public struct R { public int L, T, X, B; }
 [StructLayout(LayoutKind.Sequential)] public struct M { public int Size; public R All, Free; public int Flags; }
@@ -22,12 +22,12 @@ Add-Type -Name Glass -Namespace W -MemberDefinition @'
 function Get-Place { $r = [W.Glass+R]::new(); [void][W.Glass]::GetWindowRect($h, [ref]$r); "$($r.L),$($r.T) $($r.X - $r.L)x$($r.B - $r.T)" }
 function Get-Display { $m = [W.Glass+M]::new(); $m.Size = 40; [void][W.Glass]::GetMonitorInfoW([W.Glass]::MonitorFromWindow($h, 2), [ref]$m); $a = $m.All; "$($a.L),$($a.T) $($a.X - $a.L)x$($a.B - $a.T)" }
 # Every bright point, whatever its colour.
-function Get-Print { $b = [LyneProbe]::Grab($h); $s = [Text.StringBuilder]::new(); $n = 0; $step = [math]::Ceiling($b.Width / 400)
+function Get-Print { $b = [NailProbe]::Grab($h); $s = [Text.StringBuilder]::new(); $n = 0; $step = [math]::Ceiling($b.Width / 400)
   for ($y = 80; $y -lt $b.Height - 90; $y += $step) { for ($x = 0; $x -lt $b.Width; $x += $step) { $c = $b.GetPixel($x, $y); if ([math]::Max($c.R, $c.G) -gt 150) { $n++; [void]$s.Append("$x,$y,$($c.R);") } } }; $b.Dispose(); $script:lit = $n; $s.ToString() }
 function Drag($x, $y, $x1, $y1) { Send 0x201 1 $x $y; foreach ($i in 1..12) { Send 0x200 1 ($x + ($x1 - $x) * $i / 12) ($y + ($y1 - $y) * $i / 12) }; Send 0x202 0 $x1 $y1; Start-Sleep -Milliseconds 60 }
 function Click($x, $y) { Send 0x201 1 $x $y; Send 0x202 0 $x $y; Start-Sleep -Milliseconds 80 }
-function Shoot($name) { if ($Keep) { $b = [LyneProbe]::Grab($h); $b.Save("$Keep\$name.png"); $b.Dispose() } }
-function Get-Glass { [W.Glass]::FindWindowW('lyne-glass', [NullString]::Value) }
+function Shoot($name) { if ($Keep) { $b = [NailProbe]::Grab($h); $b.Save("$Keep\$name.png"); $b.Dispose() } }
+function Get-Glass { [W.Glass]::FindWindowW('nailmark-glass', [NullString]::Value) }
 function Open-Glass { $script:p = Start-Process $exe '-over' -PassThru; $t = [Diagnostics.Stopwatch]::StartNew(); do { $script:h = Get-Glass } while ($h -eq [IntPtr]::Zero -and $t.ElapsedMilliseconds -lt 6000); $script:ms = $t.ElapsedMilliseconds; if ($h -eq [IntPtr]::Zero) { throw 'no glass' }; Start-Sleep -Milliseconds 500 }
 # How many points of a small part of the real screen are red. Windows gives no picture of the glass by itself.
 function Get-Red { $b = [Drawing.Bitmap]::new(9, 41); $g = [Drawing.Graphics]::FromImage($b); $g.CopyFromScreen($r.L + $x, $r.T + $y - 20, 0, 0, $b.Size); $g.Dispose(); $n = 0
@@ -53,10 +53,10 @@ $i = 0; foreach ($at in 0, ($long * 0.4), ($long - 0.2)) {
 function Read-Marks($png) { $b = [Drawing.Bitmap]::new($png); $c = $b.GetPixel(4, 4); $n = 0; $script:red = $c
   for ($y = 0; $y -lt $b.Height; $y += 4) { for ($x = 0; $x -lt $b.Width; $x += 4) { $q = $b.GetPixel($x, $y); if ([math]::Abs($q.R - $c.R) + [math]::Abs($q.G - $c.G) + [math]::Abs($q.B - $c.B) -gt 60) { $n++; if ($q.R - $q.B -gt $red.R - $red.B) { $script:red = $q } } } }; $script:paper = $c; $b.Dispose(); $n }
 try {
-  Open-App; $b = [LyneProbe]::Grab($h); $w = $b.Width; $tall = $b.Height; $b.Dispose()
+  Open-App; $b = [NailProbe]::Grab($h); $w = $b.Width; $tall = $b.Height; $b.Dispose()
   Key 0x52; $x = [math]::Floor(($w - 334) / 2) + 6; Click ($x + 27 * 2 + 13) ($tall - 36)
   Drag 150 220 330 340; Key 27; Key 0x4F; Drag 620 220 800 340; Key 27; Key 0x46; Drag 100 140 480 420; Key 27; Key 27; Key 0x46; Drag 560 140 940 420; Key 27; Key 27; Start-Sleep -Milliseconds 900
-  $place = Get-Place; $before = Get-Print; $file = (Get-FileHash "$data\board.lyne").Hash
+  $place = Get-Place; $before = Get-Print; $file = (Get-FileHash "$data\board.nail").Hash
   Key 0x74; Start-Sleep -Milliseconds 500; $one = Get-Print; Shoot show1
   Check "F5 fills the screen with the first frame ($(Get-Place))" ((Get-Place) -eq (Get-Display) -and $one -ne $before)
   Key 0x20; Start-Sleep -Milliseconds 800; $two = Get-Print; Shoot show2; Key 0x20; Start-Sleep -Milliseconds 300
@@ -65,9 +65,9 @@ try {
   Check 'back again, and a click goes on too' ((Get-Print) -eq $two)
   Key 27; Start-Sleep -Milliseconds 700
   Check "Esc puts the window and the board back ($(Get-Place))" ((Get-Place) -eq $place -and (Get-Print) -eq $before)
-  Start-Sleep -Milliseconds 900; Check 'the file is as it was' ((Get-FileHash "$data\board.lyne").Hash -eq $file)
+  Start-Sleep -Milliseconds 900; Check 'the file is as it was' ((Get-FileHash "$data\board.nail").Hash -eq $file)
   # The replay is in the menu under Present.
-  Click 60 39; Shoot menu; Click 90 336; Start-Sleep -Milliseconds 350; $early = Get-Print; $a = $lit; Shoot replay; Start-Sleep -Milliseconds 5500; $late = Get-Print; $z = $lit; Shoot replayed
+  Click 60 39; Shoot menu; Click 90 330; Start-Sleep -Milliseconds 350; $early = Get-Print; $a = $lit; Shoot replay; Start-Sleep -Milliseconds 5500; $late = Get-Print; $z = $lit; Shoot replayed
   Check "a replay draws it bit by bit ($a, then $z points)" ($a -lt $z -and $early -ne $late); Start-Sleep -Milliseconds 300; $cpu = $p.TotalProcessorTime; Start-Sleep -Milliseconds 700; $p.Refresh()
   Check 'and rests when it is done' ((Get-Print) -eq $late -and ($p.TotalProcessorTime - $cpu).TotalMilliseconds -lt 60)
   $film = { Click ([math]::Floor($w / 2) - 10) ($tall - 36) }
@@ -77,7 +77,7 @@ try {
   if ($Keep) { Copy-Item "$root\talk.mp4", "$root\film-*.png" $Keep }
   Check "which other programs can play ($said)" ($said -match '^H264 1920x1080 30 (\d+[.,]?\d*)$' -and [double]($Matches[1] -replace ',', '.') -gt 2)
   Check "from blank to finished ($($n -join ', ') points)" ($n[0] -eq 0 -and $n[1] -gt 0 -and $n[2] -gt $n[1])
-  $b = [LyneProbe]::Grab($h); $own = $b.GetPixel(4, 300); $b.Dispose(); $off = [math]::Abs($own.R - $paper.R) + [math]::Abs($own.G - $paper.G) + [math]::Abs($own.B - $paper.B)
+  $b = [NailProbe]::Grab($h); $own = $b.GetPixel(4, 300); $b.Dispose(); $off = [math]::Abs($own.R - $paper.R) + [math]::Abs($own.G - $paper.G) + [math]::Abs($own.B - $paper.B)
   Check "in the same colours (paper $($own.Name) and $($paper.Name), red $($red.Name))" ($off -le 6 -and $red.R -gt $red.B + 60)
   & $film; $d = Wait-Dialog; Start-Sleep -Milliseconds 700; [void][Dlg]::SendMessage([Dlg]::Edit($d), 0xC, [IntPtr]0, "$root\stop"); [void][Dlg]::PostMessage($d, 0x111, [IntPtr]1, [IntPtr]0)
   $t = [Diagnostics.Stopwatch]::StartNew(); while (-not ($seen = Test-Path "$root\stop.unfinished.mp4") -and $t.ElapsedMilliseconds -lt 5000) { }; Key 27; Start-Sleep -Milliseconds 800
@@ -94,16 +94,16 @@ try {
   $files = Names; Key 27; Check "Esc takes it away without a trace ($(Names))" ($p.WaitForExit(4000) -and $p.ExitCode -eq 0 -and (Names) -eq $files)
   Open-Glass; Key 0x50; Drag ($x - 150) $y ($x + 150) $y
   # The button before the last one of the bar keeps it.
-  $n = @(Get-ChildItem $data -Filter *.lyne).Count
-  Click ($x + 165) 39; Start-Sleep -Milliseconds 2500; $h = [LyneProbe]::Find($p.Id); Start-Sleep -Milliseconds 800
-  Check "or keeps the screen with the drawing on a new board ($(Names))" (-not $p.HasExited -and @(Get-ChildItem $data -Filter *.lyne).Count -eq $n + 1)
+  $n = @(Get-ChildItem $data -Filter *.nail).Count
+  Click ($x + 165) 39; Start-Sleep -Milliseconds 2500; $h = [NailProbe]::Find($p.Id); Start-Sleep -Milliseconds 800
+  Check "or keeps the screen with the drawing on a new board ($(Names))" (-not $p.HasExited -and @(Get-ChildItem $data -Filter *.nail).Count -eq $n + 1)
   # From the menu, over a maximised window, onto the board that is open.
-  $main = $h; [void][W.Glass]::ShowWindow($main, 3); Start-Sleep -Milliseconds 400; $place = Get-Place; $before = Get-Print; $size = (Get-Item "$data\board-2.lyne").Length
+  $main = $h; [void][W.Glass]::ShowWindow($main, 3); Start-Sleep -Milliseconds 400; $place = Get-Place; $before = Get-Print; $size = (Get-Item "$data\board-2.nail").Length
   Key 0x74; Start-Sleep -Milliseconds 500; $full = (Get-Place) -eq (Get-Display); Key 27; Start-Sleep -Milliseconds 500
   Check "a maximised window goes back to that too ($(Get-Place))" ($full -and (Get-Place) -eq $place -and [W.Glass]::IsZoomed($main) -and (Get-Print) -eq $before)
-  $b = [LyneProbe]::Grab($h); $more = [math]::Floor(($b.Width - 342) / 2) + 317; $b.Dispose(); Click $more 39; Click $more 226; Start-Sleep -Milliseconds 700; $h = Get-Glass
+  $b = [NailProbe]::Grab($h); $more = [math]::Floor(($b.Width - 342) / 2) + 317; $b.Dispose(); Click $more 39; Click $more 226; Start-Sleep -Milliseconds 700; $h = Get-Glass
   $away = $h -ne [IntPtr]::Zero -and -not [W.Glass]::IsWindowVisible($main); Click ($x + 165) 39; Start-Sleep -Milliseconds 2500; $h = $main
-  Check "glass from the menu hides the board, which then gets the screen" ($away -and [W.Glass]::IsWindowVisible($main) -and [W.Glass]::IsZoomed($main) -and (Get-Item "$data\board-2.lyne").Length -gt $size * 1.5)
+  Check "glass from the menu hides the board, which then gets the screen" ($away -and [W.Glass]::IsWindowVisible($main) -and [W.Glass]::IsZoomed($main) -and (Get-Item "$data\board-2.nail").Length -gt $size * 1.5)
   Key 0x74; Start-Sleep -Milliseconds 400; Close-App; Check 'closing in the middle of a show is fine' ($p.ExitCode -eq 0 -and (Names) -notmatch 'unreadable')
 } finally {
   if ($p -and -not $p.HasExited) { $p.Kill(); $p.WaitForExit() }
