@@ -3,7 +3,7 @@
 namespace board
 
 @derive(Copy, Eq)
-priv enum Sheet { Nothing, Main, Shapes, Tools, Look, Actions, Keys, Card, Align, Dyes, Commands, Quick }
+priv enum Sheet { Nothing, Main, Shapes, Tools, Look, Actions, Keys, Card, Align, Dyes, Commands, Quick, History }
 
 /// The shapes behind the shapes button, by their buttons.
 priv const STRIP: [u64; 10] = [3, 4, 5, 21, 22, 23, 24, 25, 26, 8]
@@ -23,7 +23,7 @@ priv fn rows(b: Board) -> Vec<u64> {
     if b.sheet == .Commands { return command_rows(b) }
     if b.sheet == .Quick { return [SELECT, 9u64, 10u64, MORE, 7u64, TEXT, 14u64, ERASER, HAND].to_vec() }
     if b.sheet == .Main {
-        let ids: Vec<u64> = [NEW, BOARDS, OPEN, SAVE, EXPORT].to_vec()
+        let ids: Vec<u64> = [NEW, OPEN, SAVE, EXPORT].to_vec()
         if b.frame_count() > 1u64 { ids.push(EXPORT_FRAMES) }
         ids.push(GAP)
         if b.shapes.len() > 0u64 {
@@ -122,6 +122,7 @@ priv fn sheet_area(b: Board) -> Area {
         let h = low(556.0, b.h / k - 16.0)
         return fitted(b, (b.w - w * k) * 0.5, (b.h - h * k) * 0.5, w, h)
     }
+    if b.sheet == .History { return history_area(b) }
     if b.sheet == .Dyes {
         let (w, h) = dyes_size(b)
         let from = bar_button(b, DYES)
@@ -172,6 +173,7 @@ priv fn spots(b: Board) -> Vec<Spot> {
     if a.x1 <= a.x0 || b.sheet == .Keys { return out }
     let k = b.k
     if b.sheet == .Dyes { return dye_spots(b, a) }
+    if b.sheet == .History { return [track_spot(b)].to_vec() }
     if in_rows(b) {
         let ids = look_rows(b)
         for i in 0..ids.len() {
@@ -210,6 +212,7 @@ priv fn sheet_hit(b: Board, p: Pt) -> u64 {
 /// Whether choice `id` is on the open sheet.
 priv fn on_sheet(b: Board, id: u64) -> bool {
     if b.sheet == .Nothing || b.sheet == .Shapes || b.sheet == .Keys { return false }
+    if b.sheet == .History { return id == TRACK }
     if b.sheet == .Look { return (id >= FILLS && id < LINES + 3u64) || (id >= PATHS && id < PATHS + 3u64) }
     if b.sheet == .Align { return id >= ALIGNS && id < SPREADS + 2u64 }
     if b.sheet == .Dyes { return id >= CELLS && id < USED + b.used.len() }
@@ -294,6 +297,7 @@ priv fn add_sheet(b: Board, a: Area, mut scene: ink.Scene) {
     }
     add_float(area, k, t, mut scene.panels)
     if b.sheet == .Dyes { add_dyes(b, area, t, a, mut scene); return }
+    if b.sheet == .History { add_history(b, area, t, a, mut scene); return }
     if b.sheet == .Commands { command_title(b, area, t, a, mut scene) }
     let all = spots(b)
     if in_rows(b) {

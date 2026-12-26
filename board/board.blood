@@ -7,7 +7,7 @@ pub enum Tool { Select, Hand, Eraser, Laser, Draw { kind: Kind } }
 
 /// What the mouse or pen is doing while it is held down.
 @derive(Copy, Eq)
-priv enum Drag { None, Pan, Draw, Move, Size { edges: u32 }, Turn, End { which: u32 }, Crop { edges: u32 }, Lasso, Erase, Laser, Caret, Tap }
+priv enum Drag { None, Pan, Draw, Move, Size { edges: u32 }, Turn, End { which: u32 }, Crop { edges: u32 }, Lasso, Erase, Laser, Caret, Tap, Rewind }
 
 pub struct Board {
     shapes: Vec<Shape> = []
@@ -27,6 +27,8 @@ pub struct Board {
     w: f32 = 0.0
     h: f32 = 0.0
     k: f32 = 1.0
+    /// How many steps could be undone when the history slider was taken hold of.
+    rewound: u64 = 0
     /// Whether the window has Nailmark's own controls, whether it fills the screen, and what is wrong
     /// with saving.
     priv own: bool = false
@@ -890,6 +892,7 @@ pub fn Board.moved(mut b: Board, p: Pt) {
             }
         }
         .Tap => {}
+        .Rewind => rewind_to(mut b, p.x)
     }
     b.last = at
 }
@@ -963,6 +966,7 @@ priv fn cancel(mut b: Board) {
             b.tidied = false
         }
         .Lasso => {}
+        .Rewind => { let to = b.rewound; travel(mut b, to) }
         .Laser => b.trail.clear()
         .Erase => for i in 0..b.shapes.len() { b.shapes[i].fading = false }
         _ => put_back(mut b)
@@ -1126,6 +1130,7 @@ pub fn Board.key(mut b: Board, code: u64, ctrl: bool, shift: bool) {
         }
     }
     if b.sheet == .Dyes && dye_key(mut b, code, ctrl) { return }
+    if b.sheet == .History && rewind_key(mut b, code, ctrl, shift) { return }
     // Any other key puts away what is open, and the keys that open something also close it. The
     // keys held along with others (Shift, Ctrl and Alt) do nothing by themselves.
     if b.sheet != .Nothing && !(code >= 0x10u64 && code <= 0x12u64) {
@@ -1239,6 +1244,7 @@ pub fn Board.pointer(b: Board, space: bool) -> u64 {
         .Crop { edges } => { return if edges == 0u32 { 3u64 } else { edge_pointer(edges, picked_turn(b)) } }
         .Caret => { return 8u64 }
         .Tap => { return 2u64 }
+        .Rewind => { return 2u64 }
         _ => {}
     }
     let i = hit(b, b.mouse)

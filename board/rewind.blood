@@ -1,0 +1,71 @@
+/// The history slider: every step that can be undone or done again, along one line. Dragging the
+/// knob takes the board there and back, and nothing is lost until something new is drawn.
+namespace board
+
+priv const HISTORY: u64 = 118
+priv const TRACK: u64 = 119
+
+priv fn history_area(b: Board) -> Area {
+    let from = bar_button(b, UNDO)
+    fitted(b, from.x0 - 6.0 * b.k, from.y0 - 80.0 * b.k, 268.0, 66.0)
+}
+
+/// Where the knob can be, from the first step to the last.
+priv fn track_ends(b: Board) -> (f32, f32) {
+    let a = history_area(b)
+    (a.x0 + 20.0 * b.k, a.x1 - 20.0 * b.k)
+}
+
+/// What answers to the mouse: the line, with room around it.
+priv fn track_spot(b: Board) -> Spot {
+    let a = history_area(b)
+    Spot { id: TRACK, at: Area { x0: a.x0 + 6.0 * b.k, y0: a.y0 + 30.0 * b.k, x1: a.x1 - 6.0 * b.k, y1: a.y1 - 4.0 * b.k } }
+}
+
+/// Undoes or does again until `to` steps are left to undo.
+priv fn travel(mut b: Board, to: u64) {
+    let to = std.num.min(to, b.past.len() + b.future.len())
+    if to == b.past.len() { return }
+    while b.past.len() > to { step_back(mut b) }
+    while b.past.len() < to && b.future.len() > 0u64 { step_on(mut b) }
+    // Undo picks what it brings back. Here that would only flicker.
+    unpick(mut b)
+    touch_bars(mut b)
+}
+
+/// Goes to the step nearest to `x` on the line.
+priv fn rewind_to(mut b: Board, x: f32) {
+    let (x0, x1) = track_ends(b)
+    let n = (b.past.len() + b.future.len()).to_f32()
+    travel(mut b, (limit((x - x0) / (x1 - x0), 0.0, 1.0) * n + 0.5).to_u64())
+}
+
+/// Keys while the slider is open. Returns whether `code` was one of them.
+priv fn rewind_key(mut b: Board, code: u64, ctrl: bool, shift: bool) -> bool {
+    let n = b.past.len()
+    let all = n + b.future.len()
+    let back = if n > 0u64 { n - 1u64 } else { 0u64 }
+    let to = if ctrl {
+        match code { 0x5A => if shift { n + 1u64 } else { back }, 0x59 => n + 1u64, _ => { return false } }
+    } else {
+        match code { 0x25 => back, 0x27 => n + 1u64, 0x24 => 0u64, 0x23 => all, _ => { return false } }
+    }
+    travel(mut b, to)
+    true
+}
+
+priv fn add_history(b: Board, area: Area, t: Theme, a: Area, mut scene: ink.Scene) {
+    let k = b.k
+    let (x0, x1) = track_ends(b)
+    let y = area.y0 + 46.0 * k
+    let ahead = b.future.len()
+    let n = b.past.len() + ahead
+    say(b, "History", Pt { x: area.x0 + 16.0 * k, y: area.y0 + 24.0 * k }, LIST_SIZE, t.plain, a, true, mut scene)
+    let where = if ahead == 0u64 { "Now" } else if ahead == 1u64 { "1 step back" } else { "${ahead} steps back" }
+    say(b, where, Pt { x: area.x1 - 16.0 * k - said(b, where, LIST_SIZE - 1.0) * k, y: area.y0 + 24.0 * k }, LIST_SIZE - 1.0, t.dim, a, true, mut scene)
+    let at = if n == 0u64 { x1 } else { x0 + (x1 - x0) * b.past.len().to_f32() / n.to_f32() }
+    scene.panels.push(ink.Panel { x0: x0, y0: y - 1.5 * k, x1: x1, y1: y + 1.5 * k, radius: 1.5 * k, ink: t.rim })
+    if at > x0 + k { scene.panels.push(ink.Panel { x0: x0, y0: y - 1.5 * k, x1: at, y1: y + 1.5 * k, radius: 1.5 * k, ink: t.plain }) }
+    let r = (if b.drag == .Rewind || b.hover == TRACK { 7.5 } else { 6.5 }) * k
+    scene.panels.push(ink.Panel { x0: at - r, y0: y - r, x1: at + r, y1: y + r, radius: r, ink: t.plain })
+}

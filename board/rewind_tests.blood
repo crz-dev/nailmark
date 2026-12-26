@@ -1,0 +1,53 @@
+namespace board
+
+test "the history slider goes anywhere and back, and redraws exactly" {
+    provide { std.tasks.PoolTasks } {
+        let b = fresh()
+        let px = Vec.filled<u32>(640000u64, 0u32)
+        // Nothing to go back to yet.
+        press(mut b, HISTORY)
+        assert b.sheet == .Nothing
+        for i in 0..6u64 { draw(mut b, .Rect, at(200.0 + i.to_f32() * 90.0, 150.0), at(260.0 + i.to_f32() * 90.0, 220.0)) }
+        let all = drawn(b)
+        press(mut b, HISTORY)
+        assert b.sheet == .History && stale(mut b, mut px) == 0u64
+        let area = sheet_area(b)
+        assert area.x0 >= 0.0 && area.y1 <= bar_button(b, UNDO).y0
+        let (x0, x1) = track_ends(b)
+        let y = middle(track_spot(b).at).y
+        b.moved(at(x1, y))
+        b.down(at(x1, y), false)
+        assert b.shapes.len() == 6u64 && b.past.len() == 6u64
+        b.moved(at(x0 + (x1 - x0) * 0.5, y))
+        assert b.shapes.len() == 3u64 && picked_count(b) == 0u64 && stale(mut b, mut px) == 0u64
+        // Beyond the end, and off the line, is still the end.
+        b.moved(at(x0 - 300.0, y - 200.0))
+        assert b.shapes.len() == 0u64 && stale(mut b, mut px) == 0u64
+        b.moved(at(x1 + 50.0, y))
+        assert drawn(b) == all
+        b.moved(at(x0 + (x1 - x0) / 3.0, y))
+        b.up()
+        assert b.shapes.len() == 2u64 && b.sheet == .History && b.drag == .None && stale(mut b, mut px) == 0u64
+        // The buttons and keys next to it leave it open.
+        press(mut b, REDO)
+        assert b.shapes.len() == 3u64 && b.sheet == .History
+        b.key(0x25u64, false, false)
+        b.key(0x5Au64, true, false)
+        assert b.shapes.len() == 1u64 && b.sheet == .History && stale(mut b, mut px) == 0u64
+        b.key(0x23u64, false, false)
+        assert drawn(b) == all
+        // Esc in the middle of a drag goes back to where it began, then closes it.
+        b.down(at(x1, y), false)
+        b.moved(at(x0, y))
+        b.key(0x1Bu64, false, false)
+        assert drawn(b) == all && b.sheet == .History && b.drag == .None
+        b.up()
+        b.key(0x1Bu64, false, false)
+        assert b.sheet == .Nothing && stale(mut b, mut px) == 0u64
+        // Drawing from an earlier step closes it and forgets what came after.
+        press(mut b, HISTORY)
+        b.key(0x24u64, false, false)
+        draw(mut b, .Rect, at(300.0, 300.0), at(400.0, 380.0))
+        assert b.sheet == .Nothing && b.shapes.len() == 1u64 && !can_redo(b) && stale(mut b, mut px) == 0u64
+    }
+}

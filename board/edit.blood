@@ -38,6 +38,10 @@ priv fn swap_in(mut b: Board, at: u64, from: Option<Shape>, to: Option<Shape>) {
 pub fn Board.undo(mut b: Board) {
     if b.drag != .None { cancel(mut b); return }
     if b.editing != 0u32 { recall_text(mut b, false); return }
+    step_back(mut b)
+}
+
+priv fn step_back(mut b: Board) {
     let .Some(step) = (try b.past.pop()).ok() else { return }
     unpick(mut b)
     let i = step.changes.len()
@@ -52,6 +56,10 @@ pub fn Board.undo(mut b: Board) {
 pub fn Board.redo(mut b: Board) {
     if b.drag != .None { return }
     if b.editing != 0u32 { recall_text(mut b, true); return }
+    step_on(mut b)
+}
+
+priv fn step_on(mut b: Board) {
     let .Some(step) = (try b.future.pop()).ok() else { return }
     unpick(mut b)
     for i in 0..step.changes.len() { swap_in(mut b, step.changes[i].at, step.changes[i].was, step.changes[i].now) }

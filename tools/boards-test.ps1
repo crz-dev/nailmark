@@ -19,7 +19,7 @@ function Send($m, $w, $x, $y) { [void][NailProbe]::PostMessage($h, $m, [IntPtr]$
 function Draw($x, $y) { Send 0x100 0x50 0 0; Send 0x201 1 $x $y; foreach ($i in 1..12) { Send 0x200 1 ($x + $i * 12) ($y + ($i % 4) * 9) }; Send 0x202 0 ($x + 144) $y; Send 0x2A3 0 0 0; Start-Sleep -Milliseconds 60 }
 function Close-App { [void][NailProbe]::PostMessage($h, 0x10, 0, 0); if (-not $p.WaitForExit(9000)) { $p.Kill(); throw 'did not close' } }
 # The menu, then a new board (0), open a file (1), name and save (2), or all boards (3).
-function Press($n) { $y = 88 + 33 * (0, 2, 3, 1)[$n]; Send 0x201 1 60 39; Send 0x202 0 60 39; Send 0x201 1 90 $y; Send 0x202 0 90 $y; Send 0x2A3 0 0 0; Start-Sleep -Milliseconds 250 }
+function Press($n) { if ($n -eq 3) { Send 0x201 1 128 36; Send 0x202 0 128 36; Send 0x2A3 0 0 0; Start-Sleep -Milliseconds 250; return }; $y = 88 + 33 * $n; Send 0x201 1 60 39; Send 0x202 0 60 39; Send 0x201 1 90 $y; Send 0x202 0 90 $y; Send 0x2A3 0 0 0; Start-Sleep -Milliseconds 250 }
 function Wait-Dialog([bool]$Open = $true) { $t = [Diagnostics.Stopwatch]::StartNew(); do { Start-Sleep -Milliseconds 50; $d = [Dlg]::Dialog($p.Id) } while (($d -ne [IntPtr]::Zero) -ne $Open -and $t.ElapsedMilliseconds -lt 10000); $d }
 function Answer($path) { $d = Wait-Dialog; if ($d -eq [IntPtr]::Zero) { throw 'no dialog' }; Start-Sleep -Milliseconds 700
   $e = [Dlg]::Edit($d); $script:first = [Dlg]::Text($e); [void][Dlg]::SendMessage($e, 0xC, [IntPtr]0, $path); [void][Dlg]::PostMessage($d, 0x111, [IntPtr]1, [IntPtr]0); Start-Sleep -Milliseconds 900 }

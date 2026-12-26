@@ -74,9 +74,12 @@ $undo = 14 + 6 + 18
 1..60 | % { Send 0x201 1 ($undo + 36) ($tall - 36); Send 0x202 0 ($undo + 36) ($tall - 36) }; Key 0x1B; Send 0x200 0 600 380; Start-Sleep -Milliseconds 300; $r = [NailProbe]::Grab($h)
 function Compare-Shot($m, $n) { $c = 0; for ($y = 0; $y -lt $m.Height; $y += 2) { for ($x = 0; $x -lt $m.Width; $x += 2) { if ($m.GetPixel($x, $y) -ne $n.GetPixel($x, $y)) { $c++ } } }; $c }
 "undo changed $(Compare-Shot $a $u) sampled pixels; undo + redo left $(Compare-Shot $a $r) different"
+# The history slider, dragged halfway back and then to the end again.
+Click 125 ($tall - 36); Stroke 262,($tall - 86),148,($tall - 86); Shoot ($Shot -replace '\.png$', '-history.png'); Key 0x23; Key 0x1B; Send 0x200 0 600 380; Start-Sleep -Milliseconds 300; $q = [NailProbe]::Grab($h)
+"the slider and back left $(Compare-Shot $a $q) different"; $q.Dispose()
 # Picked: a move takes the arrow along.
 Key 0x56; Stroke 610,190,640,215; Send 0x200 0 600 390; Shoot ($Shot -replace '\.png$', '-picked.png')
-Key 0x1B; Click 60 39; Click 90 341; Send 0x200 0 600 390; Shoot ($Shot -replace '\.png$', '-light.png'); Click 60 39; Click 90 341; Send 0x200 0 600 390
+Key 0x1B; Click 60 39; Click 90 308; Send 0x200 0 600 390; Shoot ($Shot -replace '\.png$', '-light.png'); Click 60 39; Click 90 308; Send 0x200 0 600 390
 # Ctrl + wheel, both ways, over the middle of the window, then a plain scroll.
 Add-Type -Name N -Namespace W -MemberDefinition '[StructLayout(LayoutKind.Sequential)] public struct P { public int X, Y; } [DllImport("user32")] public static extern bool ClientToScreen(IntPtr h, ref P p);'
 $q = New-Object W.N+P; $q.X = 590; $q.Y = 480; [void][W.N]::ClientToScreen($h, [ref]$q)

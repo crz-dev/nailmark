@@ -37,14 +37,14 @@ try {
   # One frame by itself, from its own list.
   Choose 330 360 1; Answer "$root\one.png"
   Check "a frame is saved by itself, under its own name ($first, $(Size "$root\one.png"))" ($first -like 'How it works*' -and (Size "$root\one.png") -eq '980x720')
-  Key 27; Key 27; Menu 5; Answer "$root\talk"; $made = (@(Get-ChildItem $root -Filter 'talk*' -Name | Sort-Object) -join ', ')
+  Key 27; Key 27; Menu 4; Answer "$root\talk"; $made = (@(Get-ChildItem $root -Filter 'talk*' -Name | Sort-Object) -join ', ')
   Check "every frame becomes a picture ($made)" ($made -eq 'talk - Frame 1.png, talk - How it works.png' -and (Size "$root\talk - Frame 1.png") -eq '800x600')
-  $was = (Get-Item "$root\talk - Frame 1.png").LastWriteTimeUtc; Menu 5; Answer "$root\talk"; $said = Read-Message 7
+  $was = (Get-Item "$root\talk - Frame 1.png").LastWriteTimeUtc; Menu 4; Answer "$root\talk"; $said = Read-Message 7
   Check 'and none is replaced without asking' ($said -match '2 of these pictures' -and (Get-Item "$root\talk - Frame 1.png").LastWriteTimeUtc -eq $was)
-  Menu 5; Answer "$root\talk.pdf"; $said = Draw-Pdf "$root\talk.pdf" "$root\pdf.png" 980
+  Menu 4; Answer "$root\talk.pdf"; $said = Draw-Pdf "$root\talk.pdf" "$root\pdf.png" 980
   Check "or a PDF with a page for each ($said)" ($said -like '2 page, 490 x 360')
   # Excalidraw.
-  Menu 4; Answer "$root\board.excalidraw"; $j = Get-Content "$root\board.excalidraw" -Raw | ConvertFrom-Json
+  Menu 3; Answer "$root\board.excalidraw"; $j = Get-Content "$root\board.excalidraw" -Raw | ConvertFrom-Json
   $kinds = ($j.elements.type | Sort-Object) -join ' '; $a = $j.elements | ? type -eq 'arrow'
   Check "the board is saved for Excalidraw ($kinds)" ($kinds -eq 'arrow ellipse frame frame rectangle rectangle text text' -and $a.startBinding.elementId -and $a.endBinding.elementId -and @($j.elements | ? frameId).Count -eq 6)
   if ($Keep) { Copy-Item "$root\board.excalidraw" "$Keep.excalidraw" }
@@ -59,7 +59,7 @@ try {
   Check "a shape from it can go on any board ($lit)" ($lit -gt 100 -and -not $p.HasExited); $one = $lit; Shoot 'placed'
   $box = '{"id":"r","type":"rectangle","x":0,"y":0,"width":80,"height":50,"strokeColor":"#1971c2"}'
   Set-Content "$root\parts & pieces.excalidrawlib" "{`"type`":`"excalidrawlib`",`"version`":2,`"libraryItems`":[{`"id`":`"a`",`"name`":`"Socket: A/B`",`"elements`":[$box]},{`"id`":`"b`",`"elements`":[$box]}]}"
-  Menu 2; Answer "$root\parts & pieces.excalidrawlib"; Start-Sleep -Milliseconds 400; Shoot 'more'
+  Menu 1; Answer "$root\parts & pieces.excalidrawlib"; Start-Sleep -Milliseconds 400; Shoot 'more'
   Check "a library from Excalidraw is added to it ($(Shelf))" ((Shelf) -eq 'My phone.nail, parts & pieces.nail, Shape.nail, Socket A B.nail')
   Key 0x2E; $said = Read-Message 7
   Check 'nothing is deleted without asking' ($said -match 'Recycle Bin' -and (Shelf) -like '*, *, *, *')

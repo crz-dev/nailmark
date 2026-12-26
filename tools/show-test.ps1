@@ -67,7 +67,7 @@ try {
   Check "Esc puts the window and the board back ($(Get-Place))" ((Get-Place) -eq $place -and (Get-Print) -eq $before)
   Start-Sleep -Milliseconds 900; Check 'the file is as it was' ((Get-FileHash "$data\board.nail").Hash -eq $file)
   # The replay is in the menu under Present.
-  Click 60 39; Shoot menu; Click 90 330; Start-Sleep -Milliseconds 350; $early = Get-Print; $a = $lit; Shoot replay; Start-Sleep -Milliseconds 5500; $late = Get-Print; $z = $lit; Shoot replayed
+  Click 60 39; Shoot menu; Click 90 297; Start-Sleep -Milliseconds 350; $early = Get-Print; $a = $lit; Shoot replay; Start-Sleep -Milliseconds 5500; $late = Get-Print; $z = $lit; Shoot replayed
   Check "a replay draws it bit by bit ($a, then $z points)" ($a -lt $z -and $early -ne $late); Start-Sleep -Milliseconds 300; $cpu = $p.TotalProcessorTime; Start-Sleep -Milliseconds 700; $p.Refresh()
   Check 'and rests when it is done' ((Get-Print) -eq $late -and ($p.TotalProcessorTime - $cpu).TotalMilliseconds -lt 60)
   $film = { Click ([math]::Floor($w / 2) - 10) ($tall - 36) }
