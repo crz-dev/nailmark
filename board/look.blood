@@ -1,0 +1,85 @@
+/// How the interface looks: its colours, its corners, and how far things rise above the paper.
+///
+/// There are three levels. The board is the paper, bars lie on it, and what opens on top of the bars
+/// (lists, tooltips, the sheet of keys) floats highest. Each level up is lighter in the dark theme
+/// and has a deeper shadow in both.
+namespace board
+
+// ---- Colours ----
+
+/// `bar` and `sheet` are the two levels above `paper`. `rim` is their edge where light falls on it,
+/// at the top, and `edge` the rest of it and dividers.
+/// `active` marks the tool in use, with `lit` on it, and `soft` the other choices in effect, with
+/// `tone` on it. `plain` is for icons and text, `dim` for text that matters less, `faint` for what
+/// can't be used. `near` and `far` are how dark the two parts of a shadow are.
+@derive(Copy)
+priv struct Theme { paper: u32, bar: u32, sheet: u32, rim: u32, edge: u32, hover: u32, active: u32, lit: u32, soft: u32, tone: u32, plain: u32, dim: u32, faint: u32, dot: u32, accent: u32, near: f32, far: f32, tint: u32 }
+
+priv const DARK: Theme = Theme { paper: 0xFF131316, bar: 0xFF25252C, sheet: 0xFF2C2C34, rim: 0xFF5A5A67, edge: 0xFF41414C, hover: 0xFF383842, active: 0xFF5B66DE, lit: 0xFFFFFFFF, soft: 0xFF434875, tone: 0xFFFFFFFF, plain: 0xFFDADAE2, dim: 0xFF9E9EAC, faint: 0xFF62626D, dot: 0xFF2E2E37, accent: 0xFF8B9BFF, near: 0.45, far: 0.55, tint: 58 }
+priv const LIGHT: Theme = Theme { paper: 0xFFF8F7F3, bar: 0xFFFFFFFF, sheet: 0xFFFFFFFF, rim: 0xFFE6E6E2, edge: 0xFFD6D6D1, hover: 0xFFEEEEF2, active: 0xFF4F5BDC, lit: 0xFFFFFFFF, soft: 0xFFDDE1FF, tone: 0xFF3A45B8, plain: 0xFF33333D, dim: 0xFF696975, faint: 0xFFB6B6BF, dot: 0xFFD9D9DB, accent: 0xFF5B6CFF, near: 0.13, far: 0.13, tint: 46 }
+
+priv const COLORS: u64 = 8
+priv const DARK_INKS: [u32; 8] = [0xFFEBEBF0, 0xFF9A9AA8, 0xFFFF7F7A, 0xFFFFAB5E, 0xFFF5D565, 0xFF6FDC96, 0xFF79A8FF, 0xFFC99BFF]
+priv const LIGHT_INKS: [u32; 8] = [0xFF1F1F26, 0xFF7D7D8A, 0xFFE0433F, 0xFFE8770E, 0xFFC99700, 0xFF1F9D55, 0xFF2F6BFF, 0xFF8A4DFF]
+
+/// The paper of post-its, in the order of the palette, and what is written on them. Both themes
+/// use the same, as real ones would.
+priv const NOTES: [u32; 8] = [0xFFF6F4EE, 0xFFD5D7DE, 0xFFFFB5AE, 0xFFFFCD96, 0xFFFFE57A, 0xFFB4EBBF, 0xFFB2D3FF, 0xFFDBC5FF]
+priv const NOTE_INK: u32 = 0xFF2B2A33
+
+priv fn theme(b: Board) -> Theme { if b.light { LIGHT } else { DARK } }
+priv fn ink_of(b: Board, color: u32) -> u32 {
+    if is_custom(color) { return 0xFF000000u32 | (color - CUSTOM) }
+    let i = std.num.min(color.to_u64(), COLORS - 1u64)
+    if b.light { LIGHT_INKS[i] } else { DARK_INKS[i] }
+}
+
+pub fn Board.paper(b: Board) -> u32 { theme(b).paper }
+
+// ---- Corners and levels, in interface units ----
+
+priv const ROUND: f32 = 13.0
+priv const ROUND_BUTTON: f32 = 9.0
+priv const ROUND_TIP: f32 = 8.0
+
+/// How far the shadow of a bar and of what is on top of the bars reaches. Whatever redraws one of
+/// them has to redraw this much around it.
+priv const BAR_REACH: f32 = 22.0
+priv const SHEET_REACH: f32 = 38.0
+
+/// A raised surface: a close shadow that holds it to what is below, a wide one that tells how high
+/// it is, and an edge that catches the light at the top. `drop` is how far down the wide one falls,
+/// and `blur` how soft it is.
+priv fn raise(a: Area, k: f32, radius: f32, fill: u32, t: Theme, drop: f32, blur: f32, mut out: Vec<ink.Panel>) {
+    out.push(ink.Panel { x0: a.x0, y0: a.y0 + drop * k, x1: a.x1, y1: a.y1 + drop * k, radius: (radius + 1.0) * k, soft: blur * k, alpha: t.far, ink: 0xFF000000u32 })
+    out.push(ink.Panel { x0: a.x0, y0: a.y0 + k, x1: a.x1, y1: a.y1 + k, radius: radius * k, soft: 5.0 * k, alpha: t.near, ink: 0xFF000000u32 })
+    out.push(ink.Panel { x0: a.x0, y0: a.y0, x1: a.x1, y1: a.y1, radius: radius * k, ink: t.rim, foot: t.edge })
+    out.push(ink.Panel { x0: a.x0 + k, y0: a.y0 + k, x1: a.x1 - k, y1: a.y1 - k, radius: (radius - 1.0) * k, ink: ink.mix(fill, 0xFFFFFFFFu32, 7u32), foot: fill })
+}
+
+priv fn add_bar(a: Area, k: f32, t: Theme, mut out: Vec<ink.Panel>) { raise(a, k, ROUND, t.bar, t, 5.0, 30.0, mut out) }
+priv fn add_float(a: Area, k: f32, t: Theme, mut out: Vec<ink.Panel>) { raise(a, k, ROUND, t.sheet, t, 11.0, 50.0, mut out) }
+priv fn add_tip(a: Area, k: f32, t: Theme, mut out: Vec<ink.Panel>) { raise(a, k, ROUND_TIP, t.sheet, t, 3.0, 16.0, mut out) }
+
+/// The background of a button. The tool in use stands up a little; the rest lies flat.
+priv fn add_button(a: Area, k: f32, fill: u32, t: Theme, mut out: Vec<ink.Panel>) {
+    if fill != t.active {
+        out.push(ink.Panel { x0: a.x0, y0: a.y0, x1: a.x1, y1: a.y1, radius: ROUND_BUTTON * k, ink: fill })
+        return
+    }
+    out.push(ink.Panel { x0: a.x0, y0: a.y0 + k, x1: a.x1, y1: a.y1 + k, radius: ROUND_BUTTON * k, soft: 4.0 * k, alpha: t.near, ink: 0xFF000000u32 })
+    out.push(ink.Panel { x0: a.x0, y0: a.y0, x1: a.x1, y1: a.y1, radius: ROUND_BUTTON * k, ink: ink.mix(fill, 0xFFFFFFFFu32, 34u32), foot: fill })
+}
+
+/// A card among the marks, lying on the paper as the bars do. `edge` is its outline, `rim` wide.
+priv fn add_card(c: Area, k: f32, radius: f32, edge: u32, rim: f32, t: Theme, mut scene: ink.Scene) {
+    for coat in [(5.0f32, 0.10f32), (3.0f32, 0.14f32), (1.0f32, 0.20f32)] {
+        let s = grown(c, coat.0 * k * 0.6)
+        let from = scene.segs.len()
+        slab(Area { x0: s.x0, y0: s.y0 + coat.0 * k, x1: s.x1, y1: s.y1 + coat.0 * k }, (radius + coat.0 * 0.6) * k, 0xFF000000u32, mut scene)
+        let last = scene.under.len()
+        if scene.segs.len() > from && last > 0u64 { scene.under[last - 1u64].alpha = coat.1 * t.far }
+    }
+    slab(c, radius * k, edge, mut scene)
+    slab(grown(c, -rim * k), (radius - rim) * k, t.bar, mut scene)
+}

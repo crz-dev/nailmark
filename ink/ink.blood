@@ -14,8 +14,9 @@ pub struct Seg { x0: f32, y0: f32, r0: f32 = 0.0, x1: f32, y1: f32, r1: f32 = 0.
 pub struct Mark { from: u64, to: u64, ink: u32, alpha: f32 = 1.0, fill: bool = false, print: u64 = 0, x0: f32, y0: f32, x1: f32, y1: f32 }
 
 /// A rounded rectangle. `soft` is the width of its edge in pixels: 1 is crisp, more is a shadow.
+/// Its colour goes from `ink` at the top to `foot` at the bottom, or stays the same if that is 0.
 @derive(Copy)
-pub struct Panel { x0: f32, y0: f32, x1: f32, y1: f32, radius: f32, soft: f32 = 1.0, alpha: f32 = 1.0, ink: u32 }
+pub struct Panel { x0: f32, y0: f32, x1: f32, y1: f32, radius: f32, soft: f32 = 1.0, alpha: f32 = 1.0, ink: u32, foot: u32 = 0 }
 
 /// Square dots every `step` pixels, starting from (`x`, `y`). None while `step` is 0.
 @derive(Copy)
@@ -308,6 +309,9 @@ priv fn panel(mut rows: [u32], w: u64, top: u64, cx0: u64, cx1: u64, p: Panel) {
     for y in from..last {
         let qy = (y.to_f32() + 0.5 - my).abs() - hy
         let base = (y - top) * w
+        // Worked out from the panel alone, so any part drawn by itself comes out the same.
+        let part = clamp01((y.to_f32() + 0.5 - p.y0) / high(p.y1 - p.y0, 1.0))
+        let dye = if p.foot == 0u32 { p.ink } else { mix(p.ink, p.foot, (part * 256.0).to_u32()) }
         for x in x0..x1 {
             let qx = (x.to_f32() + 0.5 - mx).abs() - hx
             let ox = high(qx, 0.0)
@@ -315,7 +319,7 @@ priv fn panel(mut rows: [u32], w: u64, top: u64, cx0: u64, cx1: u64, p: Panel) {
             let d = (ox * ox + oy * oy).sqrt() + low(high(qx, qy), 0.0) - p.radius
             let c = clamp01(0.5 - d / p.soft)
             let cover = if p.soft > 1.0 { c * c * p.alpha } else { c * p.alpha }
-            if cover > 0.0 { rows[base + x] = mix(rows[base + x], p.ink, (cover * 256.0).to_u32()) }
+            if cover > 0.0 { rows[base + x] = mix(rows[base + x], dye, (cover * 256.0).to_u32()) }
         }
     }
 }

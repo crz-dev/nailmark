@@ -207,3 +207,16 @@ test "see-through photos let the paper show, and shrinking averages" {
         }
     }
 }
+
+test "a panel goes from one colour to the other, the same in parts as whole" {
+    provide { std.tasks.PoolTasks } {
+        let s = Scene { paper: 0xFF000000u32 }
+        s.panels.push(Panel { x0: 5.0, y0: 5.0, x1: 35.0, y1: 35.0, radius: 6.0, ink: 0xFFF0F0F0u32, foot: 0xFF404040u32 })
+        let whole = Vec.filled<u32>(1600u64, 0u32)
+        paint(mut whole, 40u64, Block { x0: 0, y0: 0, x1: 40, y1: 40 }, s)
+        let parts = Vec.filled<u32>(1600u64, 0u32)
+        for y in 0..4u64 { paint(mut parts, 40u64, Block { x0: 0, y0: y * 10u64, x1: 40, y1: y * 10u64 + 10u64 }, s) }
+        for i in 0..1600u64 { assert whole[i] == parts[i] }
+        assert (whole[6u64 * 40u64 + 20u64] & 0xFFu32) > 220u32 && (whole[33u64 * 40u64 + 20u64] & 0xFFu32) < 80u32
+    }
+}

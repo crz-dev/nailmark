@@ -275,11 +275,11 @@ priv fn add_sheet(b: Board, a: Area, mut scene: ink.Scene) {
     let t = theme(b)
     if b.sheet == .Keys {
         scene.panels.push(ink.Panel { x0: -9.0, y0: -9.0, x1: b.w + 9.0, y1: b.h + 9.0, radius: 0.0, alpha: 0.5, ink: 0xFF000000u32 })
-        add_bar(b, area, t, mut scene.panels)
+        add_float(area, k, t, mut scene.panels)
         add_keys(b, area, t, a, mut scene)
         return
     }
-    add_bar(b, area, t, mut scene.panels)
+    add_float(area, k, t, mut scene.panels)
     if b.sheet == .Dyes { add_dyes(b, area, t, a, mut scene); return }
     let all = spots(b)
     if in_rows(b) {
@@ -300,7 +300,7 @@ priv fn add_sheet(b: Board, a: Area, mut scene: ink.Scene) {
         let active = is_active(b, id) && (b.sheet == .Look || b.sheet == .Tools)
         let fill = if active { backing(b, id, t) } else if id == b.hover { t.hover } else { 0u32 }
         let side = if in_rows(b) { k } else { 0.0 }
-        if fill != 0u32 { scene.panels.push(ink.Panel { x0: at.x0 + side, y0: at.y0, x1: at.x1 - side, y1: at.y1, radius: 8.0 * k, ink: fill }) }
+        if fill != 0u32 { add_button(Area { x0: at.x0 + side, y0: at.y0, x1: at.x1 - side, y1: at.y1 }, k, fill, t, mut scene.panels) }
         if in_rows(b) {
             add_icon(b, id, at, t, mut scene)
             continue

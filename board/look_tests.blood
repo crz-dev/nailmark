@@ -1,0 +1,42 @@
+namespace board
+
+/// How bright a colour is, from 0 to 1.
+priv fn light_of(c: u32) -> f32 {
+    let sum: f32 = 0.0
+    for part in [(16u32, 0.2126f32), (8u32, 0.7152f32), (0u32, 0.0722f32)] {
+        let v = ((c >> part.0) & 0xFFu32).to_f32() / 255.0
+        sum += part.1 * (if v <= 0.04045 { v / 12.92 } else { std.f32.pow((v + 0.055) / 1.055, 2.4) })
+    }
+    sum
+}
+
+/// How much two colours stand out from each other: 1 is not at all, 21 is black on white.
+priv fn contrast(a: u32, b: u32) -> f32 {
+    let x = light_of(a) + 0.05
+    let y = light_of(b) + 0.05
+    if x > y { x / y } else { y / x }
+}
+
+test "words and the tool in use can be read in both themes" {
+    for t in [DARK, LIGHT] {
+        for under in [t.paper, t.bar, t.sheet, t.hover] { assert contrast(t.plain, under) >= 7.0 }
+        for under in [t.paper, t.bar, t.sheet] { assert contrast(t.dim, under) >= 4.5 }
+        assert contrast(t.active, t.bar) >= 3.0 && contrast(t.active, t.sheet) >= 2.9
+        assert contrast(t.lit, t.active) >= 4.5 && contrast(t.tone, t.soft) >= 4.5
+    }
+}
+
+test "in the dark theme each level is lighter than the one below" {
+    assert contrast(DARK.bar, DARK.paper) >= 1.2 && light_of(DARK.sheet) > light_of(DARK.bar)
+}
+
+test "shadows stay within what is redrawn around a bar" {
+    let k: f32 = 1.5
+    let a = Area { x0: 100.0, y0: 100.0, x1: 300.0, y1: 160.0 }
+    let bar: Vec<ink.Panel> = []
+    add_bar(a, k, DARK, mut bar)
+    let float: Vec<ink.Panel> = []
+    add_float(a, k, DARK, mut float)
+    for i in 0..bar.len() { assert bar[i].y1 + bar[i].soft * 0.5 <= a.y1 + BAR_REACH * k }
+    for i in 0..float.len() { assert float[i].y1 + float[i].soft * 0.5 <= a.y1 + SHEET_REACH * k }
+}

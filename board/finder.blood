@@ -605,9 +605,7 @@ priv fn compose_finder(b: Board, a: Area) -> ink.Scene {
         if c.y1 < 0.0 || c.y0 > b.h { continue }
         let i = b.finder.hits[at]
         let chosen = at == b.finder.chosen
-        slab(c, 12.0 * k, if chosen { t.accent } else { t.edge }, mut scene)
-        let rim = (if chosen { 2.0 } else { 1.0 }) * k
-        slab(grown(c, -rim), 12.0 * k - rim, t.bar, mut scene)
+        add_card(c, k, 12.0, if chosen { t.accent } else { t.edge }, if chosen { 2.0 } else { 1.0 }, t, mut scene)
         let p = Area { x0: c.x0 + 6.0 * k, y0: c.y0 + 6.0 * k, x1: c.x0 + w - 6.0 * k, y1: c.y0 + 6.0 * k + h }
         slab(p, 7.0 * k, t.paper, mut scene)
         if b.finder.thumbs[i].levels.len() > 0u64 {
@@ -640,8 +638,7 @@ priv fn compose_finder(b: Board, a: Area) -> ink.Scene {
     // Cards scroll away behind the search field.
     slab(Area { x0: -30.0, y0: -30.0, x1: b.w + 30.0, y1: 80.0 * k }, 0.0, t.paper, mut scene)
     let s = search_area(b)
-    slab(s, 13.0 * k, t.edge, mut scene)
-    slab(grown(s, -k), 12.0 * k, t.bar, mut scene)
+    add_card(s, k, ROUND, t.edge, 1.0, t, mut scene)
     let o = Pt { x: s.x0 + 14.0 * k, y: s.y0 + 12.0 * k }
     let lens: Vec<Pt> = []
     arc(mut lens, Pt { x: o.x + 8.6 * k, y: o.y + 8.6 * k }, 5.6 * k, 5.6 * k, 0.0, 1.0)

@@ -216,7 +216,7 @@ priv fn add_show(b: Board, a: Area, mut scene: ink.Scene) {
     for tip in SHOW_KEYS { w += caps_width(b, tip.0) + 8.0 + said(b, tip.1, 12.5) }
     let x = ((b.w - w * k) * 0.5).floor()
     let y = b.h - 62.0 * k
-    add_bar(b, Area { x0: x, y0: y, x1: x + w * k, y1: y + 40.0 * k }, t, mut scene.panels)
+    add_bar(Area { x0: x, y0: y, x1: x + w * k, y1: y + 40.0 * k }, k, t, mut scene.panels)
     x += 16.0 * k
     for tip in SHOW_KEYS {
         x = add_caps(b, tip.0, x, y + 24.5 * k, t, a, mut scene) + 3.0 * k

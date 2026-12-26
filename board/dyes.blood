@@ -123,7 +123,7 @@ priv fn add_dyes(b: Board, area: Area, t: Theme, a: Area, mut scene: ink.Scene) 
             let r = 10.5 * k
             scene.panels.push(ink.Panel { x0: m.x - r, y0: m.y - r, x1: m.x + r, y1: m.y + r, radius: 6.0 * k, ink: t.plain })
             r = 9.3 * k
-            scene.panels.push(ink.Panel { x0: m.x - r, y0: m.y - r, x1: m.x + r, y1: m.y + r, radius: 5.0 * k, ink: t.bar })
+            scene.panels.push(ink.Panel { x0: m.x - r, y0: m.y - r, x1: m.x + r, y1: m.y + r, radius: 5.0 * k, ink: t.sheet })
         }
         let r = (if dye == now { 7.6 } else if all[i].id == b.hover { 10.4 } else { 9.0 }) * k
         scene.panels.push(ink.Panel { x0: m.x - r, y0: m.y - r, x1: m.x + r, y1: m.y + r, radius: 4.5 * k, ink: 0xFF000000u32 | (dye - CUSTOM) })
@@ -132,7 +132,7 @@ priv fn add_dyes(b: Board, area: Area, t: Theme, a: Area, mut scene: ink.Scene) 
     // The code of the colour, which can be typed or pasted over.
     let f = Area { x0: area.x0 + 14.0 * k, y0: area.y1 - 44.0 * k, x1: area.x1 - 14.0 * k, y1: area.y1 - 12.0 * k }
     scene.panels.push(ink.Panel { x0: f.x0, y0: f.y0, x1: f.x1, y1: f.y1, radius: 8.0 * k, ink: if b.hex.len() > 0u64 { t.accent } else { t.edge } })
-    scene.panels.push(ink.Panel { x0: f.x0 + k, y0: f.y0 + k, x1: f.x1 - k, y1: f.y1 - k, radius: 7.0 * k, ink: t.bar })
+    scene.panels.push(ink.Panel { x0: f.x0 + k, y0: f.y0 + k, x1: f.x1 - k, y1: f.y1 - k, radius: 7.0 * k, ink: t.paper })
     scene.panels.push(ink.Panel { x0: f.x0 + 9.0 * k, y0: f.y0 + 9.0 * k, x1: f.x0 + 23.0 * k, y1: f.y0 + 23.0 * k, radius: 4.0 * k, ink: 0xFF000000u32 | (now - CUSTOM) })
     let y = f.y0 + 20.6 * k
     let text = hex_of(now - CUSTOM)

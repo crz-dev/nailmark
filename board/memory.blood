@@ -49,18 +49,19 @@ priv fn memory_area(b: Board) -> Area {
 }
 
 priv fn touch_memory(mut b: Board) {
-    let a = grown(memory_area(b), 3.0)
+    // With its shadow.
+    let a = grown(memory_area(b), 12.0 * b.k)
     touch(mut b, a)
 }
 
 priv fn add_memory(b: Board, a: Area, mut scene: ink.Scene) {
     let c = memory_area(b)
-    if c.x1 <= c.x0 || c.x1 < a.x0 || c.x0 > a.x1 || c.y1 < a.y0 || c.y0 > a.y1 { return }
     let k = b.k
+    let whole = grown(c, 12.0 * k)
+    if c.x1 <= c.x0 || whole.x1 < a.x0 || whole.x0 > a.x1 || whole.y1 < a.y0 || whole.y0 > a.y1 { return }
     let t = theme(b)
     let over = inside(c, b.mouse)
-    slab(c, 12.0 * k, if over { t.accent } else { t.edge }, mut scene)
-    slab(grown(c, -k), 11.0 * k, t.bar, mut scene)
+    add_card(c, k, 12.0, if over { t.accent } else { t.edge }, 1.0, t, mut scene)
     let q = Area { x0: c.x0 + 8.0 * k, y0: c.y0 + 8.0 * k, x1: c.x0 + 120.0 * k, y1: c.y0 + 78.0 * k }
     slab(q, 6.0 * k, t.paper, mut scene)
     scene.prints.push(ink.Print { image: b.images.len(), ux: 1.0 / (q.x1 - q.x0), uy: 0.0, u: -q.x0 / (q.x1 - q.x0), vx: 0.0, vy: 1.0 / (q.y1 - q.y0), v: -q.y0 / (q.y1 - q.y0) })
