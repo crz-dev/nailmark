@@ -27,6 +27,11 @@ pub struct Board {
     w: f32 = 0.0
     h: f32 = 0.0
     k: f32 = 1.0
+    /// Whether the window has lyne's own controls, whether it fills the screen, and what is wrong
+    /// with saving.
+    priv own: bool = false
+    priv filled: bool = false
+    priv trouble: str = ""
     /// Goes up with every change worth saving.
     edits: u64 = 0
     /// The characters text is drawn with. Those of the interface are stored `INTERFACE` higher.

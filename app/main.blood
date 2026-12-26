@@ -9,6 +9,8 @@ priv const HEIGHT: i32 = 16
 priv const PAPER: i32 = 24
 /// The path of a file another launch wants opened here, or 0.
 priv const HANDED: i32 = 32
+/// Thousandths of a pixel to an interface unit in a window with its own controls, or else 0.
+priv const OWN: i32 = 40
 /// Marks a message from another lyne that carries such a path.
 priv const HAND_OVER: u64 = 0x656E796C
 
@@ -45,6 +47,34 @@ pub fn window_proc(hwnd: u64, kind: u32, w: u64, l: i64) -> i64 {
             if old != 0u64 { let _ = lyne.win.Sys.free(old) }
             let _ = lyne.win.Sys.post(hwnd, 0u32, 0u64, 0i64)
             return 1i64
+        }
+        // No title bar: the picture starts at the top. The other edges stay, to size the window by.
+        if kind == 0x0083u32 && lyne.win.Sys.slot(hwnd, OWN) != 0u64 {
+            let r = std.ffi.MutPtr.from_raw<i32>(l.to_u64())
+            let left = r.read_at(0u64)
+            let top = r.read_at(1u64)
+            let back = lyne.win.Sys.fallback(hwnd, kind, w, l)
+            // Filling the screen, its edges are beyond that of the display.
+            r.write_at(1u64, if lyne.win.Sys.maximised(hwnd) != 0i32 { top + r.read_at(0u64) - left } else { top })
+            return back
+        }
+        if kind == 0x0084u32 && lyne.win.Sys.slot(hwnd, OWN) != 0u64 && (lyne.win.Sys.slot(hwnd, LOOKS) & 0x80000000u64) == 0u64 {
+            let edge = lyne.win.Sys.fallback(hwnd, kind, w, l)
+            // The left, right and bottom edges, and their corners.
+            if edge == 10i64 || edge == 11i64 || (edge >= 13i64 && edge <= 17i64) { return edge }
+            let at = lyne.win.Spot { x: half(l, false), y: half(l, true) }
+            let _ = lyne.win.Sys.to_client(hwnd, mut at)
+            let r = lyne.win.Rect {}
+            let _ = lyne.win.Sys.client(hwnd, mut r)
+            let k = lyne.win.Sys.slot(hwnd, OWN).to_f32() / 1000.0
+            let x = at.x.to_f32()
+            let y = at.y.to_f32()
+            let wide = r.right.to_f32()
+            let filled = lyne.win.Sys.maximised(hwnd) != 0i32
+            if !filled && y < 5.0 * k { return if x < 12.0 * k { 13i64 } else if x > wide - 12.0 * k { 14i64 } else { 12i64 } }
+            let control = board.control_at(x, y, wide, k, filled)
+            if control != 0u64 { return control.to_i64() }
+            return if y < board.BRIM * k { 2i64 } else { 1i64 }
         }
         // The picture covers the window, so erasing first would only flicker.
         if kind == 0x0014u32 { return 1i64 }
@@ -326,7 +356,7 @@ priv fn copy_picture(hwnd: u64, mut b: board.Board) needs { lyne.win.Sys, std.Un
 /// a typed character that comes in two. `found` is set when the last click was among the cards of
 /// all boards or on a link: the second half of a double click there must not land on the board it
 /// opened. `trail` leads back over the links that were followed. `film` is a video being made.
-priv struct Session { dropped: str = "", lead: u32 = 0, fonts: Fonts = Fonts {}, last: board.Trail = board.Trail {}, copied_at: u32 = 0, resting: u64 = 0, found: bool = false, words: Words = Words {}, trail: Vec<board.Link> = [], film: Option<lyne.film.Film> = .None }
+priv struct Session { dropped: str = "", lead: u32 = 0, fonts: Fonts = Fonts {}, last: board.Trail = board.Trail {}, copied_at: u32 = 0, resting: u64 = 0, found: bool = false, pressed: u64 = 0, words: Words = Words {}, trail: Vec<board.Link> = [], film: Option<lyne.film.Film> = .None }
 
 /// The signed 16-bit halves Windows packs mouse positions into.
 priv fn half(l: i64, high: bool) -> i32 {
@@ -404,13 +434,43 @@ priv fn pen(hwnd: u64, mut b: board.Board, m: lyne.win.Msg) -> bool needs { lyne
     true
 }
 
+/// The mouse on the window's own controls, which Windows reports apart from the rest. Returns false
+/// for the edges and what moves the window, which Windows sees to.
+priv fn control(hwnd: u64, mut b: board.Board, mut s: Session, m: lyne.win.Msg) -> bool needs { lyne.win.Sys } {
+    if m.kind == 0x02A2u32 { b.point_control(0u64); return false }
+    let on = m.w == board.MINIMISE || m.w == board.MAXIMISE || m.w == board.CLOSE
+    b.point_control(if on { m.w } else { 0u64 })
+    if !on { return false }
+    if m.kind == 0x00A0u32 {
+        // Say when it leaves.
+        let t = lyne.win.Track { flags: 0x12u32, hwnd }
+        let _ = lyne.win.Sys.track(mut t)
+    } else if m.kind == 0x00A2u32 {
+        let meant = s.pressed == m.w
+        s.pressed = 0u64
+        if !meant { return true }
+        // As from the window's menu, so Windows does all that goes with it.
+        let what = if m.w == board.MINIMISE { 0xF020u64 } else if m.w == board.CLOSE { 0xF060u64 } else if lyne.win.Sys.maximised(hwnd) != 0i32 { 0xF120u64 } else { 0xF030u64 }
+        let _ = lyne.win.Sys.post(hwnd, 0x0112u32, what, 0i64)
+    } else { s.pressed = m.w }
+    true
+}
+
 /// Applies one message to the board. Returns whether it was input.
 priv fn input(hwnd: u64, mut b: board.Board, mut s: Session, m: lyne.win.Msg) -> bool needs { lyne.win.Sys, std.Unsafe, std.tasks.Tasks, std.sys.Fs, lyne.codec.Codec } {
     b.shift = held(0x10i32)
     b.alt = held(0x12i32)
     b.ctrl = held(0x11i32)
     let space = held(0x20i32) && !b.typing()
+    if (m.kind == 0x0201u32 || m.kind == 0x0203u32) && b.moves_window(point(m.l)) {
+        // Let go of it, and have Windows take the window by it as by a title bar.
+        if !b.finding() { b.down(point(m.l), false) }
+        let _ = lyne.win.Sys.uncapture()
+        let _ = lyne.win.Sys.post(hwnd, if m.kind == 0x0201u32 { 0x00A1u32 } else { 0x00A3u32 }, 2u64, (m.x.to_i64() & 0xFFFFi64) | ((m.y.to_i64() & 0xFFFFi64) << 16i64))
+        return true
+    }
     match m.kind {
+        0x00A0 | 0x00A1 | 0x00A2 | 0x00A3 | 0x02A2 => { return control(hwnd, mut b, mut s, m) }
         0x0200 => {
             // The button may have come up while another window had the mouse.
             if b.busy() && (m.w & 0x11u64) == 0u64 { release(mut b) }
@@ -582,13 +642,16 @@ priv fn run() -> u8 needs { lyne.win.Sys, std.Unsafe, std.tasks.Tasks, std.sys.F
     }
     let cursors = pointers()
     let atom = lyne.win.Sys.register(lyne.win.Class {
-        style: 8u32, proc: lyne.win.Sys.window_proc(), extra: 0i32, window_extra: 40i32, instance
+        style: 8u32, proc: lyne.win.Sys.window_proc(), extra: 0i32, window_extra: 48i32, instance
         icon: lyne.win.Sys.icon(instance, 1u64), cursor: cursors[0], brush: 0u64, menu: 0u64, name
     })
     if atom == 0u16 { return 2u8 }
     let anywhere = -2147483648i32
     let hwnd = lyne.win.Sys.create(0x10u32, name, name, 0x00CF0000u32, anywhere, anywhere, (1200.0 * k).to_i32(), (780.0 * k).to_i32(), 0u64, 0u64, instance, 0u64)
     if hwnd == 0u64 { return 2u8 }
+    let _ = lyne.win.Sys.set_slot(hwnd, OWN, (k * 1000.0).to_u64())
+    // Have Windows ask again how much of the window is its frame.
+    let _ = lyne.win.Sys.move_window(hwnd, 0u64, 0i32, 0i32, 0i32, 0i32, 0x37u32)
     // Skip the fade-in animation.
     let _ = lyne.win.Sys.attribute(hwnd, 3u32, 1u32, 4u32)
     let _ = lyne.win.Sys.set_slot(hwnd, PICTURE, lyne.win.Sys.memory_dc(0u64))
@@ -622,6 +685,7 @@ priv fn run() -> u8 needs { lyne.win.Sys, std.Unsafe, std.tasks.Tasks, std.sys.F
     dress(hwnd, b)
     let light = b.light
     let pixels: Vec<u32> = []
+    b.dress_window(true, place.maximised)
     // Draw first, then show: the window's very first frame is the finished one.
     refresh(hwnd, mut b, mut pixels)
     let _ = lyne.win.Sys.show(hwnd, if place.maximised { 3i32 } else { 5i32 })
@@ -664,6 +728,8 @@ priv fn run() -> u8 needs { lyne.win.Sys, std.Unsafe, std.tasks.Tasks, std.sys.F
             full = !full
             fill_screen(hwnd, full, mut before)
         }
+        b.dress_window(true, place.maximised)
+        b.report(if !home.safe { "Autosave is off: the saved board can't be opened" } else if failing { "Couldn't save, trying again" } else { "" })
         refresh(hwnd, mut b, mut pixels)
         let due = false
         let more = true

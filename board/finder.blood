@@ -270,11 +270,12 @@ priv fn scroll_to(mut b: Board, y: f32) {
 }
 
 priv fn search_area(b: Board) -> Area {
-    let w = low(520.0 * b.k, b.w - 160.0 * b.k)
+    let w = low(520.0 * b.k, b.w - (if b.own { 350.0 } else { 160.0 }) * b.k)
     let x = ((b.w - w) * 0.5).floor()
     Area { x0: x, y0: 24.0 * b.k, x1: x + w, y1: 68.0 * b.k }
 }
-priv fn close_area(b: Board) -> Area { Area { x0: b.w - 62.0 * b.k, y0: 28.0 * b.k, x1: b.w - 26.0 * b.k, y1: 64.0 * b.k } }
+/// The way back to the board: a cross, or an arrow on the left where the window has its own cross.
+priv fn close_area(b: Board) -> Area { if b.own { Area { x0: 26.0 * b.k, y0: 28.0 * b.k, x1: 62.0 * b.k, y1: 64.0 * b.k } } else { Area { x0: b.w - 62.0 * b.k, y0: 28.0 * b.k, x1: b.w - 26.0 * b.k, y1: 64.0 * b.k } } }
 
 /// The place among the matching cards under `p`.
 priv fn card_at(b: Board, p: Pt) -> Option<u64> {
@@ -670,9 +671,11 @@ priv fn compose_finder(b: Board, a: Area) -> ink.Scene {
     let x = close_area(b)
     if inside(x, b.mouse) { slab(x, 9.0 * k, t.hover, mut scene) }
     let m = middle(x)
-    add_line([m.x - 5.5 * k, m.y - 5.5 * k, m.x + 5.5 * k, m.y + 5.5 * k], 0.8 * k, t.plain, 1.0, false, mut scene)
-    add_line([m.x - 5.5 * k, m.y + 5.5 * k, m.x + 5.5 * k, m.y - 5.5 * k], 0.8 * k, t.plain, 1.0, false, mut scene)
-    add_sheet(b, a, mut scene)
+    if b.own { add_icon(b, RETURN, x, t, mut scene) } else {
+        add_line([m.x - 5.5 * k, m.y - 5.5 * k, m.x + 5.5 * k, m.y + 5.5 * k], 0.8 * k, t.plain, 1.0, false, mut scene)
+        add_line([m.x - 5.5 * k, m.y + 5.5 * k, m.x + 5.5 * k, m.y - 5.5 * k], 0.8 * k, t.plain, 1.0, false, mut scene)
+    }
+    add_interface(b, a, mut scene)
     scene
 }
 

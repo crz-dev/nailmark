@@ -1,0 +1,48 @@
+namespace board
+
+test "the window's controls are where Windows is told they are, and overlap nothing" {
+    for k in [1.0f32, 1.5] {
+        for w in [684.0f32, 1000.0, 2560.0] {
+            let b = Board.new(k)
+            b.resize(w * k, 420.0 * k)
+            b.dress_window(true, false)
+            for pair in [(TO_BAR, MINIMISE), (TO_FULL, MAXIMISE), (TO_END, CLOSE)] {
+                let m = middle(bar_button(b, pair.0))
+                assert control_at(m.x, m.y, b.w, k, false) == pair.1 && !b.moves_window(m)
+            }
+            assert control_at(b.w - 1.0, 0.0, b.w, k, true) == CLOSE && control_at(b.w - 1.0, 0.0, b.w, k, false) == 0u64
+            let all = bars(b)
+            for i in 0..all.len() { for j in 0..i {
+                let a = bar_area(b, all[i])
+                let c = bar_area(b, all[j])
+                assert a.x0 >= c.x1 || a.x1 <= c.x0 || a.y0 >= c.y1 || a.y1 <= c.y0
+            } }
+            assert b.moves_window(middle(bar_button(b, GRIP))) && !b.moves_window(Pt { x: b.w * 0.5, y: b.h * 0.5 })
+            b.show_finder(cards(9u64))
+            assert search_area(b).x1 <= bar_area(b, window_bar(b)).x0 && close_area(b).x1 <= search_area(b).x0
+            assert !b.moves_window(middle(search_area(b))) && !b.moves_window(middle(close_area(b)))
+        }
+    }
+}
+
+test "controls light up and go dark again, and trouble shows and goes" {
+    provide { std.tasks.PoolTasks } {
+        let b = Board.new(1.0)
+        b.resize(1000.0, 640.0)
+        b.dress_window(true, false)
+        let px = Vec.filled<u32>(640000u64, 0u32)
+        for finding in [false, true] {
+            if finding { b.show_finder(cards(3u64)) }
+            for which in [CLOSE, MAXIMISE, MINIMISE, 0u64] {
+                b.point_control(which)
+                assert stale(mut b, mut px) == 0u64
+            }
+            assert b.hover == 0u64
+        }
+        close_finder(mut b)
+        for trouble in ["Not saved", ""] {
+            b.report(trouble)
+            assert stale(mut b, mut px) == 0u64
+        }
+    }
+}

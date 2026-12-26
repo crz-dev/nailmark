@@ -103,7 +103,7 @@ priv fn button_name(b: Board, id: u64) -> str {
         21 => "Triangle", 22 => "Hexagon", 23 => "Star", 24 => "Cloud", 25 => "Cylinder", 26 => "Speech bubble"
         31 => "Undo   Ctrl Z", 32 => "Redo   Ctrl Y", 33 => "Zoom out   Ctrl -", 34 => "Back to 100%   Ctrl 0", 35 => "Zoom in   Ctrl +"
         36 => if b.dots { "Hide the dots   G" } else { "Show dots   G" }, 37 => if b.light { "Dark theme" } else { "Light theme" }
-        38 => "Save as a picture   Ctrl E", 71 => "New board   Ctrl N", 72 => "Open a file   Ctrl O", 73 => "Name and save   Ctrl S", 74 => "All boards   Ctrl F", 75 => "Menu", 76 => "Keyboard shortcuts   ?"
+        38 => "Save as a picture   Ctrl E", 71 => "New board   Ctrl N", 72 => "Open a file   Ctrl O", 73 => "Name and save   Ctrl S", 74 => "All boards   Ctrl F", 75 => if b.trouble.is_empty() { "Menu" } else { b.trouble.clone() }, 76 => "Keyboard shortcuts   ?"
         65 => "Thickness, line and fill", 66 => "More actions", 67 => "Put in a frame", 68 => "Add to library", 70 => "Back   Alt Left", 78 => "Link to a board", 79 => "Open the linked board", 80 => "Remove the link", 77 => "Save every frame"
         81 => "Cut   Ctrl X", 82 => "Copy   Ctrl C", 83 => "Paste   Ctrl V", 84 => "Select all   Ctrl A", 85 => "Bring to front   ]", 86 => "Send to back   ["
         87 => "Group   Ctrl G", 88 => "Ungroup   Ctrl Shift G", 89 => "Copy as a picture   Ctrl Shift C", 90 => "Show everything   Shift 1"
@@ -128,6 +128,7 @@ priv struct Bar { x: f32, y: f32, tall: f32, wide: f32, room: f32 = 0.0, ids: Ve
 
 priv fn button_width(bar: Bar, id: u64) -> f32 {
     if id == GAP { return 13.0 }
+    if id == GRIP { return GRIP_WIDE }
     if id == LEVEL { return 54.0 }
     if id == MENU { return 48.0 + bar.room }
     if id == STYLE { return 66.0 }
@@ -197,6 +198,7 @@ priv fn style_ids(b: Board) -> Vec<u64> {
 
 /// The board's name as the menu button shows it.
 priv fn shown_name(b: Board, room: f32) -> Vec<u32> {
+    if !b.trouble.is_empty() { return trimmed(b, codes_of("Not saved"), 13.0, room) }
     if b.name.len() > 0u64 { return trimmed(b, b.name, 13.0, room) }
     trimmed(b, codes_of("Untitled"), 13.0, room)
 }
@@ -206,10 +208,16 @@ priv fn bars(b: Board) -> Vec<Bar> {
     let out: Vec<Bar> = []
     let edge = 14.0 * k
     if b.stage.mode == .Show { return out }
+    // All boards has a layout of its own, but for these.
+    if b.finder.open {
+        if b.own { out.push(window_bar(b)) }
+        return out
+    }
     if b.stage.mode == .Replay {
         let bar = Bar { x: 0.0, y: b.h - edge - 44.0 * k, tall: 32.0, wide: 32.0, ids: [AGAIN, FILM, GAP, DONE].to_vec() }
         bar.x = ((b.w - bar_width(bar) * k) * 0.5).floor()
         out.push(bar)
+        if b.own { out.push(window_bar(b)) }
         return out
     }
     if b.stage.mode == .Glass {
@@ -254,6 +262,7 @@ priv fn bars(b: Board) -> Vec<Bar> {
         }
         out.push(looks)
     }
+    if b.own { out.push(window_bar(b)) }
     if b.sheet == .Shapes {
         let strip = Bar { x: 0.0, y: edge + 58.0 * k, tall: 38.0, wide: 38.0, ids: STRIP.to_vec() }
         // Centred under its button: 6 + 38 + 13 + 38 + 19 along the bar.
@@ -298,7 +307,7 @@ priv fn hit(b: Board, p: Pt) -> u64 {
         let x = 6.0f32
         for j in 0..bar.ids.len() {
             let w = button_width(bar, bar.ids[j])
-            if p.x >= bar.x + x * b.k && p.x < bar.x + (x + w) * b.k { return if bar.ids[j] == GAP || on_sheet(b, bar.ids[j]) { BAR } else { bar.ids[j] } }
+            if p.x >= bar.x + x * b.k && p.x < bar.x + (x + w) * b.k { return if bar.ids[j] == GAP || bar.ids[j] == GRIP || on_sheet(b, bar.ids[j]) { BAR } else { bar.ids[j] } }
             x += w
         }
         return BAR
@@ -1152,7 +1161,7 @@ priv fn add_menu_button(b: Board, bar: Bar, at: Area, t: Theme, a: Area, mut sce
     let m = (at.y0 + at.y1) * 0.5
     let o = Pt { x: at.x0 + 9.0 * k, y: m - 10.0 * k }
     for y in [5.2f32, 10.0, 14.8] { icon(o, k, [3.0, y, 17.0, y], 0.8, c, mut scene) }
-    let _ = say_all(b, shown_name(b, bar.room + 0.5), Pt { x: at.x0 + 38.0 * k, y: m + 4.6 * k }, 13.0, c, a, true, mut scene)
+    let _ = say_all(b, shown_name(b, bar.room + 0.5), Pt { x: at.x0 + 38.0 * k, y: m + 4.6 * k }, 13.0, if b.trouble.is_empty() { c } else { ink_of(b, 2u32) }, a, true, mut scene)
 }
 
 priv fn add_interface(b: Board, a: Area, mut scene: ink.Scene) {
@@ -1177,6 +1186,7 @@ priv fn add_interface(b: Board, a: Area, mut scene: ink.Scene) {
                 scene.panels.push(ink.Panel { x0: split, y0: at.y0 + 8.0 * k, x1: split + k, y1: at.y1 - 8.0 * k, radius: 0.0, ink: t.edge })
                 continue
             }
+            if id >= GRIP && id <= TO_END { add_control(b, id, at, t, mut scene); continue }
             let dye = id >= INKS && id <= DYES
             let mine = !on_sheet(b, id)
             let fill = if mine { backing(b, id, t) } else { 0u32 }

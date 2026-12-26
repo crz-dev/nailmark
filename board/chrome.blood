@@ -1,0 +1,99 @@
+/// The window's own controls. lyne has no title bar: a small bar at the top right minimises, fills
+/// the screen and closes, and the window is moved by its grip, by the edge above the bars or by any
+/// part of a bar that isn't a button.
+namespace board
+
+/// Also what Windows calls these places, so that it can offer its layouts for the middle one.
+pub const MINIMISE: u64 = 8
+pub const MAXIMISE: u64 = 9
+pub const CLOSE: u64 = 20
+
+/// The same as buttons.
+priv const GRIP: u64 = 110
+priv const TO_BAR: u64 = 111
+priv const TO_FULL: u64 = 112
+priv const TO_END: u64 = 113
+
+/// In interface units: the space above the bars, which moves the window, and how the controls lie
+/// from the right edge of the window.
+pub const BRIM: f32 = 14.0
+priv const GRIP_WIDE: f32 = 18.0
+priv const CONTROL: f32 = 36.0
+priv const CLOSE_INK: u32 = 0xFFD93A3F
+
+priv fn window_bar(b: Board) -> Bar {
+    let bar = Bar { x: 0.0, y: BRIM * b.k, tall: 38.0, wide: CONTROL, ids: [GRIP, TO_BAR, TO_FULL, TO_END].to_vec() }
+    bar.x = b.w - BRIM * b.k - bar_width(bar) * b.k
+    bar
+}
+
+/// The control at (`x`, `y`) of a window `w` wide, with `k` pixels to a unit, or 0. Needs no board,
+/// as Windows asks at any moment. Where the window fills the screen they reach to its corner, which
+/// is where the mouse ends up when it is thrown there.
+pub fn control_at(x: f32, y: f32, w: f32, k: f32, filled: bool) -> u64 {
+    let from = w - (BRIM + 6.0 + 3.0 * CONTROL) * k
+    let to = if filled { w } else { w - BRIM * k }
+    if x < from || x >= to || y < (if filled { 0.0 } else { BRIM * k }) || y >= (BRIM + 50.0) * k { return 0u64 }
+    let i = ((x - from) / (CONTROL * k)).to_u64()
+    if i == 0u64 { MINIMISE } else if i == 1u64 { MAXIMISE } else { CLOSE }
+}
+
+/// Lights up the control under the mouse, or none for 0.
+pub fn Board.point_control(mut b: Board, which: u64) {
+    let id = match which { 8 => TO_BAR, 9 => TO_FULL, 20 => TO_END, _ => 0u64 }
+    if id == b.hover || (id == 0u64 && b.hover < GRIP) || b.drag != .None { return }
+    if !b.finder.open { b.left() }
+    b.hover = id
+    touch_controls(mut b)
+}
+
+priv fn touch_controls(mut b: Board) {
+    let a = grown(bar_area(b, window_bar(b)), BAR_REACH * b.k)
+    touch(mut b, a)
+}
+
+/// Tells whether the window has these controls, and whether it fills the screen.
+pub fn Board.dress_window(mut b: Board, own: bool, filled: bool) {
+    if b.own == own && b.filled == filled { return }
+    b.own = own
+    b.filled = filled
+    b.touch_all()
+}
+
+/// Shows on the menu button that something is wrong with saving. Empty when all is well.
+pub fn Board.report(mut b: Board, trouble: str) {
+    if b.trouble == trouble { return }
+    touch_bars(mut b)
+    b.trouble = trouble.clone()
+    touch_bars(mut b)
+}
+
+/// Whether pressing the mouse at `p` takes hold of the window.
+pub fn Board.moves_window(b: Board, p: Pt) -> bool {
+    if !b.own || b.drag != .None || b.sheet == .Keys { return false }
+    if b.finder.open { return p.y < 80.0 * b.k && b.sheet == .Nothing && b.finder.naming == 0u64 && !inside(search_area(b), p) && !inside(close_area(b), p) }
+    if b.stage.mode == .Show || b.stage.mode == .Glass { return false }
+    sheet_hit(b, p) == 0u64 && hit(b, p) == BAR
+}
+
+priv fn add_control(b: Board, id: u64, at: Area, t: Theme, mut scene: ink.Scene) {
+    let k = b.k
+    let m = middle(at)
+    let o = Pt { x: m.x - 10.0 * k, y: m.y - 10.0 * k }
+    if id == GRIP {
+        for x in [8.0f32, 12.0] { for y in [6.0f32, 10.0, 14.0] { icon(o, k, [x, y, x, y], 0.9, t.faint, mut scene) } }
+        return
+    }
+    let over = id == b.hover
+    if over { add_button(Area { x0: at.x0 + k, y0: at.y0, x1: at.x1 - k, y1: at.y1 }, k, if id == TO_END { CLOSE_INK } else { t.hover }, t, mut scene.panels) }
+    let c = if over && id == TO_END { 0xFFFFFFFFu32 } else { t.plain }
+    if id == TO_BAR { icon(o, k, [5.5, 10.0, 14.5, 10.0], 0.8, c, mut scene); return }
+    if id == TO_END {
+        icon(o, k, [5.8, 5.8, 14.2, 14.2], 0.8, c, mut scene)
+        icon(o, k, [14.2, 5.8, 5.8, 14.2], 0.8, c, mut scene)
+        return
+    }
+    if !b.filled { shape_icon(o, k, Kind.Rect, Pt { x: 5.6, y: 5.6 }, Pt { x: 14.4, y: 14.4 }, c, mut scene); return }
+    shape_icon(o, k, Kind.Rect, Pt { x: 4.8, y: 7.6 }, Pt { x: 12.4, y: 15.2 }, c, mut scene)
+    icon(o, k, [7.8, 4.8, 14.2, 4.8, 15.2, 5.8, 15.2, 12.2], 0.8, c, mut scene)
+}

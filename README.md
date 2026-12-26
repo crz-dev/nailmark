@@ -122,6 +122,7 @@ pwsh tools/hold-test.ps1       # draws rough shapes and holds still, at the pace
 pwsh tools/find-test.ps1       # links, old boards, and the search through handwriting and pictures, in real windows
 pwsh tools/share-test.ps1      # frames, the library and saving for Excalidraw, in real windows
 pwsh tools/show-test.ps1       # presents frames, makes a video and draws over the screen, in real windows
+pwsh tools/window-test.ps1     # minimises, fills the screen, restores and closes with lyne's own window controls
 pwsh tools/paste-test.ps1      # pastes pictures, in a window station with a clipboard of its own
 pwsh tools/imports.ps1   # checks that lyne.exe only needs what comes with Windows
 pwsh tools/release.ps1 0.9.0   # packs lyne.exe and its installer into a zip
