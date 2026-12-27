@@ -1,0 +1,143 @@
+/// Questions and messages, on top of the board instead of in a box of Windows. They lie in a small
+/// window inside the main one, so that a screen reader announces them and nothing below reacts.
+namespace nailmark
+
+/// Something the user should know.
+priv fn tell(hwnd: u64, text: str) needs { nailmark.win.Sys, std.Unsafe } { let _ = put(hwnd, board.telling(text), false) }
+
+/// Whether the user agrees. `sure` is for what can be undone: Enter agrees right away.
+priv fn agreed(hwnd: u64, title: str, detail: str, yes: str, sure: bool) -> bool needs { nailmark.win.Sys, std.Unsafe } {
+    put(hwnd, board.Question { title: title.clone(), detail: detail.clone(), yes: yes.clone(), no: "Cancel" }, sure)
+}
+
+/// What the main window shows now.
+priv fn below(hwnd: u64, w: i32, h: i32) -> Vec<u32> needs { nailmark.win.Sys } {
+    let px = Vec.filled<u32>(w.to_u64() * h.to_u64(), 0xFF000000u32)
+    let .Some(s) = new_sheet(w, h) else { return px }
+    let _ = nailmark.win.Sys.copy(s.dc, 0i32, 0i32, w, h, nailmark.win.Sys.slot(hwnd, PICTURE), 0i32, 0i32, 0x00CC0020u32)
+    let _ = nailmark.win.Sys.select(s.dc, s.was)
+    let _ = nailmark.win.Sys.read_bitmap(s.dc, s.bitmap, 0u32, h.to_u32(), mut px, nailmark.win.Bitmap { width: w, height: -h }, 0u32)
+    let _ = nailmark.win.Sys.select(s.dc, s.bitmap)
+    drop_sheet(s)
+    px
+}
+
+priv fn put(hwnd: u64, q: board.Question, sure: bool) -> bool needs { nailmark.win.Sys, std.Unsafe } {
+    if nailmark.win.Sys.minimised(hwnd) != 0i32 { let _ = nailmark.win.Sys.show(hwnd, 9i32) }
+    let r = nailmark.win.Rect {}
+    let _ = nailmark.win.Sys.client(hwnd, mut r)
+    let instance = nailmark.win.Sys.module(0u64)
+    let name = wide("nailmark-ask")
+    // Already registered the second time round, which is fine.
+    let _ = nailmark.win.Sys.register(nailmark.win.Class { style: 0u32, proc: nailmark.win.Sys.window_proc(), extra: 0i32, window_extra: 48i32, instance, icon: 0u64, cursor: nailmark.win.Sys.cursor(0u64, 32512u64), brush: 0u64, menu: 0u64, name })
+    let text = wide(if q.detail.is_empty() { q.title.clone() } else { "${q.title}\n\n${q.detail}" })
+    let top = nailmark.win.Sys.create(0u32, name, text, 0x40000000u32, 0i32, 0i32, r.right, r.bottom, hwnd, 0u64, instance, 0u64)
+    let _ = nailmark.win.Sys.free(text)
+    let _ = nailmark.win.Sys.free(name)
+    if top == 0u64 { return false }
+    let _ = nailmark.win.Sys.set_slot(top, HANDED, COVER)
+    let picture = nailmark.win.Sys.memory_dc(0u64)
+    let _ = nailmark.win.Sys.set_slot(top, PICTURE, picture)
+    // Blank paper tells the theme: blue, green and red are the same in both.
+    let light = (nailmark.win.Sys.slot(hwnd, PAPER) & 0xFFu64) > 127u64
+    let p = board.new_prompt(q, light, nailmark.win.Sys.slot(hwnd, OWN).to_f32() / 1000.0, sure)
+    let fonts = Fonts {}
+    for c in p.letters() { teach(mut p.board, mut fonts, board.INTERFACE + c) }
+    for i in 0..fonts.dc.len() {
+        if fonts.dc[i] == 0u64 { continue }
+        let _ = nailmark.win.Sys.delete(nailmark.win.Sys.select(fonts.dc[i], nailmark.win.Sys.stock(13i32)))
+        let _ = nailmark.win.Sys.delete_dc(fonts.dc[i])
+    }
+    let effects = [1u32]
+    let _ = nailmark.win.Sys.ui_effect(0x1042u32, 0u32, mut effects, 0u32)
+    let was: Vec<u32> = []
+    let px: Vec<u32> = []
+    let arrow = nailmark.win.Sys.cursor(0u64, 32512u64)
+    let hand = nailmark.win.Sys.cursor(0u64, 32649u64)
+    let answer = 0u64
+    let leaving = false
+    let shown = false
+    let m = nailmark.win.Msg {}
+    while answer == 0u64 {
+        let r = nailmark.win.Rect {}
+        let _ = nailmark.win.Sys.client(hwnd, mut r)
+        if r.right > 0i32 && r.bottom > 0i32 && (r.right.to_u64() != nailmark.win.Sys.slot(top, WIDTH) || r.bottom.to_u64() != nailmark.win.Sys.slot(top, HEIGHT)) {
+            was = below(hwnd, r.right, r.bottom)
+            if !resize_picture(top, r.right, r.bottom) { break }
+            p.lay_on(was, r.right.to_u64(), r.bottom.to_u64())
+            px = Vec.filled<u32>(was.len(), 0u32)
+            let _ = p.paint(mut px, true)
+            if shown { let _ = nailmark.win.Sys.move_window(top, 0u64, 0i32, 0i32, r.right, r.bottom, 0x14u32); present(top, px, r.right.to_u64(), [whole(r)]) } else {
+                shown = true
+                present(top, was, r.right.to_u64(), [whole(r)])
+                let _ = nailmark.win.Sys.show(top, 5i32)
+                let _ = nailmark.win.Sys.focus(top)
+                if effects[0] != 0u32 { fade(top, was, px, r, 130.0) }
+                present(top, px, r.right.to_u64(), [whole(r)])
+            }
+        }
+        if nailmark.win.Sys.next(mut m, 0u64, 0u32, 0u32) <= 0i32 {
+            // Windows is shutting down: pass it on.
+            nailmark.win.Sys.quit(0i32)
+            break
+        }
+        let ours = m.hwnd == top
+        let at = point(m.l)
+        let changed = false
+        match m.kind {
+            // The main window is asked to close: that is a no, and then it may.
+            0x8001 => { answer = 1u64; leaving = true }
+            // How other programs answer a box of Windows.
+            0x0111 => if ours { answer = if m.w == 6u64 { 2u64 } else { 1u64 } }
+            // Not when the key is still held from what led here.
+            0x0100 => if (m.l & 0x40000000i64) == 0i64 { answer = p.key(m.w); changed = answer == 0u64 }
+            0x0104 => if m.w == 0x73u64 { answer = 1u64; leaving = true }
+            0x0200 => if ours {
+                changed = p.moved(at)
+                if changed {
+                    let shape = if p.pointing() { hand } else { arrow }
+                    let _ = nailmark.win.Sys.set_class(top, -12i32, shape)
+                    let _ = nailmark.win.Sys.set_cursor(shape)
+                }
+            }
+            0x0201 | 0x0203 => if ours { let _ = nailmark.win.Sys.capture(top); let _ = p.moved(at); p.down(at) }
+            0x0202 => if ours { let _ = nailmark.win.Sys.uncapture(); answer = p.up(at) }
+            // Nothing below reacts: not to the mouse or keys, nor to its clocks, which tick again.
+            kind if is_input(kind) => {}
+            _ => { let _ = nailmark.win.Sys.dispatch(m) }
+        }
+        if changed && shown {
+            let block = p.paint(mut px, false)
+            present(top, px, nailmark.win.Sys.slot(top, WIDTH), [block])
+        }
+    }
+    if shown && effects[0] != 0u32 && !leaving {
+        let r = nailmark.win.Rect { right: nailmark.win.Sys.slot(top, WIDTH).to_i32(), bottom: nailmark.win.Sys.slot(top, HEIGHT).to_i32() }
+        fade(top, px, was, r, 90.0)
+    }
+    let _ = nailmark.win.Sys.focus(hwnd)
+    let _ = nailmark.win.Sys.close(top)
+    let _ = nailmark.win.Sys.delete_dc(picture)
+    if leaving { let _ = nailmark.win.Sys.post(hwnd, 0x8001u32, 0u64, 0i64) }
+    answer == 2u64
+}
+
+priv fn is_input(kind: u32) -> bool { (kind >= 0x00A0u32 && kind <= 0x00ADu32) || (kind >= 0x0100u32 && kind <= 0x0109u32) || kind == 0x0113u32 || (kind >= 0x0200u32 && kind <= 0x020Eu32) || kind == 0x0233u32 }
+
+priv fn whole(r: nailmark.win.Rect) -> ink.Block { ink.Block { x0: 0, y0: 0, x1: r.right.to_u64(), y1: r.bottom.to_u64() } }
+
+/// Goes from one picture to another in `ms`.
+priv fn fade(hwnd: u64, from: Vec<u32>, to: Vec<u32>, r: nailmark.win.Rect, ms: f32) needs { nailmark.win.Sys } {
+    if from.len() != to.len() || from.len() > 9000000u64 { return }
+    let start = std.perf.now_ns()
+    let px = from.clone()
+    loop {
+        let t = (std.perf.now_ns() - start).to_f32() / 1000000.0 / ms
+        if t >= 1.0 { return }
+        let u = 1.0 - t
+        let part = ((1.0 - u * u * u) * 256.0).to_u32()
+        for i in 0..px.len() { if from[i] != to[i] { px[i] = ink.mix(from[i], to[i], part) } }
+        present(hwnd, px, r.right.to_u64(), [whole(r)])
+        let _ = nailmark.win.Sys.flush()
+    }
+}

@@ -1,0 +1,58 @@
+namespace board
+
+/// A prompt on grey, 640 by 420, with every letter half as wide as it is tall.
+priv fn asking(q: Question, sure: bool) -> Prompt {
+    let p = new_prompt(q, false, 1.0, sure)
+    for c in p.letters() { p.board.glyphs.insert(INTERFACE + c, Glyph { wide: 0.5 }) }
+    p.lay_on(Vec.filled<u32>(640u64 * 420u64, 0xFF808080u32), 640u64, 420u64)
+    p
+}
+
+test "a message splits into what matters and the rest" {
+    let q = telling("The picture couldn't be saved there. Try another folder.")
+    assert q.title == "The picture couldn't be saved there" && q.detail == "Try another folder."
+    q = telling("This file couldn't be read:\n\nC:\\a b.png")
+    assert q.title == "This file couldn't be read" && q.detail == "C:\\a b.png"
+    q = telling("There is nothing on the board to save yet.")
+    assert q.title == "There is nothing on the board to save yet" && q.detail.is_empty() && q.yes.is_empty()
+}
+
+test "a question is answered by mouse and by key" {
+    let q = Question { title: "Replace it?", detail: "a", yes: "Replace", no: "Cancel" }
+    let p = asking(q.clone(), false)
+    assert p.key(0x0Du64) == 1u64 && p.key(0x1Bu64) == 1u64
+    assert p.key(0x27u64) == 0u64 && p.key(0x0Du64) == 2u64
+    assert p.key(0x09u64) == 0u64 && p.key(0x20u64) == 1u64
+    let yes = middle(ask_button(p, 2u64))
+    let no = middle(ask_button(p, 1u64))
+    assert yes.x > no.x && p.moved(yes) && !p.moved(yes) && p.pointing()
+    p.down(yes)
+    assert p.up(no) == 0u64
+    p.down(yes)
+    assert p.up(yes) == 2u64
+    p.down(no)
+    assert p.up(no) == 1u64
+    p.down(Pt { x: 2.0, y: 2.0 })
+    assert p.up(Pt { x: 2.0, y: 2.0 }) == 0u64
+    let sure = asking(q, true)
+    assert sure.key(0x0Du64) == 2u64
+    // With only something to say there is one button.
+    let told = asking(telling("Oh no."), true)
+    assert told.key(0x09u64) == 0u64 && told.key(0x0Du64) == 1u64
+}
+
+test "long names break, and the card keeps to the window" {
+    let p = asking(Question { title: "This file couldn't be read", detail: "C:\\Users\\someone\\a_very_long_folder_name_without_any_spaces_in_it_at_all_to_break\\picture.png" }, false)
+    let (_, detail) = ask_lines(p)
+    assert detail.len() >= 2u64
+    for i in 0..detail.len() { assert detail[i].len().to_f32() * 0.5 * 13.5 <= ask_width(p) - 2.0 * ASK_PAD }
+    let a = ask_area(p)
+    assert a.x0 >= 0.0 && a.y0 >= 0.0 && a.x1 <= 640.0 && a.y1 <= 420.0
+    // Everything around the card is what was there, only darker, and the card alone redraws the same.
+    let px = Vec.filled<u32>(640u64 * 420u64, 0u32)
+    let _ = p.paint(mut px, true)
+    assert px[0] == ink.mix(0xFF808080u32, 0xFF000000u32, 150u32)
+    let whole = px.clone()
+    let _ = p.paint(mut px, false)
+    assert px == whole
+}

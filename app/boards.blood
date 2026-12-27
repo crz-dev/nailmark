@@ -272,7 +272,7 @@ priv fn discard_board(hwnd: u64, mut b: board.Board, mut home: Home, mut fonts: 
     let i = b.picked_card
     let path = b.card_path(i)
     let title = text_of(b.card_title(i))
-    if nailmark.win.Sys.say(hwnd, wide("Move this board to the Recycle Bin?\n\n${title}"), wide("Nailmark"), 0x124u32) != 6i32 { return false }
+    if !agreed(hwnd, "Move this board to the Recycle Bin?", title, "Delete", true) { return false }
     let here = i == 0u64
     if here {
         // Another board takes its place first. A blank one without a name is as good as deleted.

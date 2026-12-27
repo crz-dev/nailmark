@@ -13,11 +13,12 @@ public static class Dlg {
   [DllImport("user32")] static extern uint GetWindowThreadProcessId(IntPtr h, out uint pid);
   [DllImport("user32", CharSet = CharSet.Unicode)] static extern int GetClassName(IntPtr h, StringBuilder s, int n);
   [DllImport("user32")] static extern bool IsWindowVisible(IntPtr h);
+  [DllImport("user32", CharSet = CharSet.Unicode)] static extern IntPtr FindWindowEx(IntPtr p, IntPtr after, string kind, string text);
   [DllImport("user32", CharSet = CharSet.Unicode)] public static extern IntPtr SendMessage(IntPtr h, uint m, IntPtr w, string l);
   [DllImport("user32", CharSet = CharSet.Unicode)] public static extern IntPtr SendMessage(IntPtr h, uint m, IntPtr w, StringBuilder l);
   [DllImport("user32", EntryPoint = "PostMessageW")] public static extern bool PostMessage(IntPtr h, uint m, IntPtr w, IntPtr l);
   static string Class(IntPtr h) { var s = new StringBuilder(64); GetClassName(h, s, 64); return s.ToString(); }
-  public static IntPtr Dialog(int pid) { var r = IntPtr.Zero; EnumWindows((h, l) => { uint p; GetWindowThreadProcessId(h, out p); if (p == pid && IsWindowVisible(h) && Class(h) == "#32770") { r = h; return false; } return true; }, IntPtr.Zero); return r; }
+  public static IntPtr Dialog(int pid) { var r = IntPtr.Zero; EnumWindows((h, l) => { uint p; GetWindowThreadProcessId(h, out p); if (p != pid || !IsWindowVisible(h)) return true; if (Class(h) == "#32770") r = h; else { var ask = FindWindowEx(h, IntPtr.Zero, "nailmark-ask", null); if (ask != IntPtr.Zero && IsWindowVisible(ask)) r = ask; } return r == IntPtr.Zero; }, IntPtr.Zero); return r; }
   public static IntPtr Edit(IntPtr d) { var r = IntPtr.Zero; EnumChildWindows(d, (h, l) => { if (r == IntPtr.Zero && Class(h) == "Edit" && IsWindowVisible(h)) r = h; return true; }, IntPtr.Zero); return r; }
   // Everything a message says.
   public static string Says(IntPtr d) { var r = Text(d); EnumChildWindows(d, (h, l) => { if (Class(h) == "Static" || Class(h) == "DirectUIHWND") r += " | " + Text(h); return true; }, IntPtr.Zero); return r; }

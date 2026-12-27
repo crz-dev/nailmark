@@ -118,12 +118,13 @@ pub fn Board.fill_card(mut b: Board, i: u64, move from: Option<Board>) needs { s
 
 /// The first card should include edits that haven't reached disk yet.
 pub fn Board.live_card(mut b: Board) needs { std.tasks.Tasks } {
-    let c = Board { shapes: std.mem.replace(mut b.shapes, []), photos: std.mem.replace(mut b.photos, []), images: std.mem.replace(mut b.images, []) }
+    let c = Board { shapes: std.mem.replace(mut b.shapes, []), photos: std.mem.replace(mut b.photos, []), images: std.mem.replace(mut b.images, []), glyphs: std.mem.replace(mut b.glyphs, Map.new<u32, Glyph>()) }
     b.finder.contents[0].read = true
     render_card(mut b, 0u64, mut c)
     b.shapes = std.mem.replace(mut c.shapes, [])
     b.photos = std.mem.replace(mut c.photos, [])
     b.images = std.mem.replace(mut c.images, [])
+    b.glyphs = std.mem.replace(mut c.glyphs, Map.new<u32, Glyph>())
     touch_card(mut b, 0u64)
 }
 

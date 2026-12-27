@@ -19,6 +19,7 @@ public static class Own {
   [DllImport("user32")] static extern uint GetWindowThreadProcessId(IntPtr h, out uint pid);
   [DllImport("user32", CharSet = CharSet.Unicode)] static extern bool GetUserObjectInformationW(IntPtr h, int i, StringBuilder s, int n, out int need);
   [DllImport("kernel32", CharSet = CharSet.Unicode, SetLastError = true)] static extern bool CreateProcessW(string app, StringBuilder line, IntPtr a, IntPtr b, bool i, uint f, IntPtr env, string dir, ref Startup s, out Info p);
+  [DllImport("user32", CharSet = CharSet.Unicode)] static extern IntPtr FindWindowExW(IntPtr p, IntPtr after, string kind, string text);
   [DllImport("user32")] static extern bool AttachThreadInput(uint a, uint b, bool on);
   [DllImport("kernel32")] static extern uint GetCurrentThreadId();
   [DllImport("user32")] static extern bool SetKeyboardState(byte[] keys);
@@ -47,7 +48,7 @@ public static class Own {
       GetWindowThreadProcessId(candidate, out uint owner);
       var name = new StringBuilder(99);
       GetClassNameW(candidate, name, 99);
-      if (owner == pid && name.ToString() == "#32770") { dialog = candidate; return false; }
+      if (owner == pid) { dialog = FindWindowExW(candidate, IntPtr.Zero, "nailmark-ask", null); return dialog == IntPtr.Zero; }
       return true;
     }, IntPtr.Zero); }
     if (dialog == IntPtr.Zero || dialog == h) return false;

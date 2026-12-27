@@ -1,0 +1,182 @@
+/// A question or a message on top of the window: what is below goes dim, and a card in the middle
+/// says it, with a button for each answer.
+namespace board
+
+/// `yes` is what the button that does it says. Without it there is only something to say. With `mark`
+/// it has the window to itself: no card, and Nailmark's mark above it.
+pub struct Question { title: str, detail: str = "", yes: str = "", no: str = "OK", mark: bool = false }
+
+/// Splits something to say into what comes first and the rest.
+pub fn telling(text: str) -> Question {
+    let cut = text.find("\n\n") ?? (text.find(". ") ?? text.len())
+    let skip = if cut < text.len() { 2u64 } else { 0u64 }
+    let title = text[0u64..cut].clone()
+    if title.ends_with(".") || title.ends_with(":") { title = title[0u64..title.len() - 1u64].clone() }
+    Question { title, detail: text[cut + skip..text.len()].clone() }
+}
+
+/// Which button is under the mouse, being pushed, or taken by Enter: 1 is no, 2 is yes, 0 is none.
+pub struct Prompt { board: Board, priv question: Question, priv under: Vec<u32> = [], priv chosen: u64 = 1, priv hover: u64 = 0, priv pushed: u64 = 0 }
+
+/// `sure` has Enter take the button that does it.
+pub fn new_prompt(question: Question, light: bool, k: f32, sure: bool) -> Prompt {
+    let b = Board { light, k }
+    Prompt { board: b, chosen: if sure && !question.yes.is_empty() { 2u64 } else { 1u64 }, question: question.clone() }
+}
+
+/// Every character it shows, so they can be taught.
+pub fn Prompt.letters(p: Prompt) -> Vec<u32> { codes_of("${p.question.title}${p.question.detail}${p.question.yes}${p.question.no}") }
+
+/// Lies on top of `px`, a picture of the window `w` wide and `h` tall.
+pub fn Prompt.lay_on(mut p: Prompt, px: Vec<u32>, w: u64, h: u64) {
+    p.board.w = w.to_f32()
+    p.board.h = h.to_f32()
+    p.under = Vec.with_capacity<u32>(px.len())
+    let part = if p.board.light { 88u32 } else { 150u32 }
+    for i in 0..px.len() { p.under.push(ink.mix(px[i], 0xFF000000u32, part)) }
+}
+
+// ---- Layout, in interface units ----
+
+priv const ASK_WIDE: f32 = 392.0
+priv const ASK_PAD: f32 = 24.0
+priv const ASK_BUTTON: f32 = 34.0
+/// The room the mark takes.
+priv const MARK: f32 = 62.0
+
+/// Breaks `v` into lines of up to `room` units, between words where it can.
+priv fn broken(b: Board, v: Vec<u32>, size: f32, room: f32) -> Vec<Vec<u32>> {
+    let out: Vec<Vec<u32>> = []
+    let line: Vec<u32> = []
+    let w: f32 = 0.0
+    let gap = 0u64
+    for i in 0..v.len() {
+        if v[i] == 10u32 { out.push(line.clone()); line.clear(); w = 0.0; gap = 0u64; continue }
+        line.push(v[i])
+        w += face(b, v[i]) * size
+        // Paths have no spaces, so they break after a backslash.
+        if v[i] == 32u32 || v[i] == 92u32 { gap = line.len() }
+        if w <= room || v[i] == 32u32 || line.len() < 2u64 { continue }
+        let cut = if gap > 0u64 && gap < line.len() { gap } else { line.len() - 1u64 }
+        out.push(line[0u64..cut].to_vec())
+        line = line[cut..line.len()].to_vec()
+        gap = 0u64
+        w = 0.0
+        for j in 0..line.len() { w += face(b, line[j]) * size }
+    }
+    if line.len() > 0u64 { out.push(line) }
+    out
+}
+
+priv fn ask_lines(p: Prompt) -> (Vec<Vec<u32>>, Vec<Vec<u32>>) {
+    let room = (ask_width(p) - 2.0 * ASK_PAD)
+    (broken(p.board, codes_of(p.question.title), 16.0, room), broken(p.board, codes_of(p.question.detail), 13.5, room))
+}
+
+priv fn ask_width(p: Prompt) -> f32 { low(ASK_WIDE, p.board.w / p.board.k - 40.0) }
+
+priv fn ask_area(p: Prompt) -> Area {
+    let k = p.board.k
+    let (title, detail) = ask_lines(p)
+    let tall = (if p.question.mark { MARK } else { 0.0 }) + 22.0 + 22.0 * title.len().to_f32() + (if detail.len() > 0u64 { 8.0 + 19.0 * detail.len().to_f32() } else { 0.0 }) + 22.0 + ASK_BUTTON + 18.0
+    let w = ask_width(p) * k
+    let x = ((p.board.w - w) * 0.5).floor()
+    let y = high(((p.board.h - tall * k) * 0.46).floor(), 0.0)
+    Area { x0: x, y0: y, x1: x + w, y1: y + tall * k }
+}
+
+priv fn ask_wide(p: Prompt, s: str) -> f32 { high(said(p.board, s, 13.5) + 32.0, 84.0) * p.board.k }
+
+priv fn ask_button(p: Prompt, which: u64) -> Area {
+    let k = p.board.k
+    let c = ask_area(p)
+    let x1 = c.x1 - 18.0 * k
+    let y0 = c.y1 - (18.0 + ASK_BUTTON) * k
+    let last = if p.question.yes.is_empty() { ask_wide(p, p.question.no) } else { ask_wide(p, p.question.yes) }
+    if which == 2u64 || p.question.yes.is_empty() { return Area { x0: x1 - last, y0, x1, y1: y0 + ASK_BUTTON * k } }
+    let to = x1 - last - 8.0 * k
+    Area { x0: to - ask_wide(p, p.question.no), y0, x1: to, y1: y0 + ASK_BUTTON * k }
+}
+
+// ---- Input ----
+
+priv fn ask_hit(p: Prompt, at: Pt) -> u64 {
+    if !p.question.yes.is_empty() && inside(ask_button(p, 2u64), at) { return 2u64 }
+    if inside(ask_button(p, 1u64), at) { 1u64 } else { 0u64 }
+}
+
+/// Whether the mouse is over a button.
+pub fn Prompt.pointing(p: Prompt) -> bool { p.hover != 0u64 }
+
+/// Follows the mouse. Returns whether it looks different now.
+pub fn Prompt.moved(mut p: Prompt, at: Pt) -> bool {
+    let was = p.hover
+    p.hover = ask_hit(p, at)
+    p.hover != was
+}
+
+pub fn Prompt.down(mut p: Prompt, at: Pt) { p.pushed = ask_hit(p, at) }
+
+/// Lets go of the mouse. Returns the answer, or 0 while there is none.
+pub fn Prompt.up(mut p: Prompt, at: Pt) -> u64 {
+    let was = p.pushed
+    p.pushed = 0u64
+    if was == ask_hit(p, at) { was } else { 0u64 }
+}
+
+/// Takes a key. Returns the answer, or 0 while there is none.
+pub fn Prompt.key(mut p: Prompt, code: u64) -> u64 {
+    match code {
+        0x1B => { return 1u64 }
+        0x0D | 0x20 => { return p.chosen }
+        0x09 | 0x25 | 0x26 | 0x27 | 0x28 => if !p.question.yes.is_empty() { p.chosen = 3u64 - p.chosen }
+        _ => {}
+    }
+    0u64
+}
+
+// ---- Drawing ----
+
+/// Draws it on `px`, all of it or only the card. Returns what has changed.
+pub fn Prompt.paint(p: Prompt, mut px: Vec<u32>, all: bool) -> ink.Block {
+    let b = p.board
+    let k = b.k
+    let t = theme(b)
+    let w = b.w.to_u64()
+    let h = b.h.to_u64()
+    let c = ask_area(p)
+    let whole = Area { x0: 0.0, y0: 0.0, x1: b.w, y1: b.h }
+    let scene = ink.Scene { backdrop: p.under.clone() }
+    for i in 0..w { scene.columns.push(i) }
+    for i in 0..h { scene.offsets.push(i * w) }
+    if p.question.mark { add_nails(Pt { x: c.x0 + ASK_PAD * k, y: c.y0 + 14.0 * k }, 2.6 * k, t.plain, mut scene) } else { add_float(c, k, t, mut scene.panels) }
+    let (title, detail) = ask_lines(p)
+    let x = c.x0 + ASK_PAD * k
+    let y = c.y0 + (22.0 + 15.0 + (if p.question.mark { MARK } else { 0.0 })) * k
+    for i in 0..title.len() {
+        let _ = say_all(b, title[i], Pt { x, y }, 16.0, t.plain, whole, true, mut scene)
+        y += 22.0 * k
+    }
+    y += 6.0 * k
+    for i in 0..detail.len() {
+        let _ = say_all(b, detail[i], Pt { x, y }, 13.5, t.dim, whole, true, mut scene)
+        y += 19.0 * k
+    }
+    for which in 1..3u64 {
+        if which == 2u64 && p.question.yes.is_empty() { break }
+        let a = ask_button(p, which)
+        let on = which == p.chosen
+        if on { add_button(a, k, t.active, t, mut scene.panels) } else { add_button(a, k, if which == p.hover { t.soft } else { t.hover }, t, mut scene.panels) }
+        let word = if which == 2u64 { p.question.yes.clone() } else { p.question.no.clone() }
+        say(b, word, Pt { x: ((a.x0 + a.x1 - said(b, word, 13.5) * k) * 0.5).floor(), y: a.y0 + 22.0 * k }, 13.5, if on { t.lit } else { t.plain }, whole, true, mut scene)
+    }
+    let near = grown(c, SHEET_REACH * k)
+    let at = ink.Block { x0: high(near.x0, 0.0).to_u64(), y0: high(near.y0, 0.0).to_u64(), x1: low(near.x1.ceil(), b.w).to_u64(), y1: low(near.y1.ceil(), b.h).to_u64() }
+    if all { for i in 0..px.len() { px[i] = p.under[i] } }
+    if at.x0 < at.x1 && at.y0 < at.y1 {
+        // Small enough for one core.
+        let cover = ink.scratch(at.y1 - at.y0, at.x1 - at.x0)
+        ink.band(mut px[at.y0 * w..at.y1 * w], w, at.y0, at.x0, at.x1, scene, [], mut cover)
+    }
+    if all { ink.Block { x0: 0, y0: 0, x1: w, y1: h } } else { at }
+}

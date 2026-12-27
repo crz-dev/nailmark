@@ -109,6 +109,6 @@ priv fn rename_shape(hwnd: u64, mut b: board.Board) needs { nailmark.win.Sys, st
 /// Puts the chosen shape in the Recycle Bin, once the user agrees.
 priv fn discard_shape(hwnd: u64, mut b: board.Board) needs { nailmark.win.Sys, std.Unsafe } {
     let i = b.picked_card
-    if nailmark.win.Sys.say(hwnd, wide("Move this shape to the Recycle Bin?\n\n${text_of(b.card_title(i))}"), wide("Nailmark"), 0x124u32) != 6i32 { return }
+    if !agreed(hwnd, "Move this shape to the Recycle Bin?", text_of(b.card_title(i)), "Delete", true) { return }
     if recycle(hwnd, b.card_path(i)) { b.drop_card(i) } else { tell(hwnd, "The shape couldn't be deleted. Another program may be using it.") }
 }

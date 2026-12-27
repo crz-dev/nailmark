@@ -655,6 +655,8 @@ priv fn run(jobs: std.sync.Channel<SaveJob>, results: std.sync.Channel<bool>) ->
     let instance = nailmark.win.Sys.module(0u64)
     let name = wide("Nailmark")
     let given = asked_for()
+    let program = own_path()
+    if given == "-uninstall" || given == "-remove" || given == "-quiet" || (given.is_empty() && is_setup(program)) { return set_up(program, given, k) }
     let moving = move_in()
     // `-new` starts a blank board, and `-snip` one with a part of the screen on it.
     let shot: Option<Shot> = .None
@@ -681,7 +683,7 @@ priv fn run(jobs: std.sync.Channel<SaveJob>, results: std.sync.Channel<bool>) ->
     })
     if atom == 0u16 { return 2u8 }
     let anywhere = -2147483648i32
-    let hwnd = nailmark.win.Sys.create(0x10u32, name, name, 0x00CF0000u32, anywhere, anywhere, (1200.0 * k).to_i32(), (780.0 * k).to_i32(), 0u64, 0u64, instance, 0u64)
+    let hwnd = nailmark.win.Sys.create(0x10u32, name, name, 0x02CF0000u32, anywhere, anywhere, (1200.0 * k).to_i32(), (780.0 * k).to_i32(), 0u64, 0u64, instance, 0u64)
     if hwnd == 0u64 { return 2u8 }
     k = window_scale(hwnd)
     let _ = nailmark.win.Sys.set_slot(hwnd, OWN, (k * 1000.0 + 0.5).to_u64())

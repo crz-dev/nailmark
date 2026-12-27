@@ -41,8 +41,6 @@ pub fn wide(s: str) -> u64 needs { nailmark.win.Sys, std.Unsafe } {
     at
 }
 
-priv fn tell(hwnd: u64, text: str) needs { nailmark.win.Sys, std.Unsafe } { let _ = nailmark.win.Sys.say(hwnd, wide(text), wide("Nailmark"), 0x30u32) }
-
 // ---- Names ----
 
 /// Where the last part of a path starts.
@@ -250,7 +248,7 @@ priv fn asked_for() -> str needs { nailmark.win.Sys, std.Unsafe } {
     while to > from && line.byte(to - 1u64) == 0x20u8 { to -= 1u64 }
     if to <= from { return "" }
     let path = line[from..to].clone()
-    if path == "-new" || path == "-snip" || path == "-over" { return path }
+    if path == "-new" || path == "-snip" || path == "-over" || path == "-uninstall" || path == "-remove" || path == "-quiet" { return path }
     // Relative to where Nailmark was started from, which it may not be later on.
     let room = 32768u64
     let out = nailmark.win.Sys.alloc(0x40u32, room * 2u64)
@@ -481,9 +479,7 @@ priv fn save_frames(hwnd: u64, mut b: board.Board, home: Home) needs { nailmark.
         if std.sys.Fs.exists(to) ?? false { old += 1u64 }
         paths.push(to)
     }
-    if old > 0u64 && nailmark.win.Sys.say(hwnd, wide("${if old == 1u64 { "One of these pictures is" } else { "${old} of these pictures are" }} there already. Replace?
-
-${base} - ..."), wide("Nailmark"), 0x134u32) != 6i32 {
+    if old > 0u64 && !agreed(hwnd, "${if old == 1u64 { "One of these pictures is" } else { "${old} of these pictures are" }} there already. Replace?", "${base} - ...", "Replace", false) {
         b.pick_none()
         return
     }
@@ -503,7 +499,7 @@ priv fn is_among(paths: Vec<str>, path: str) -> bool {
 
 /// Asks before replacing a file the dialog didn't know about.
 priv fn may_replace(hwnd: u64, path: str) -> bool needs { nailmark.win.Sys, std.Unsafe, std.sys.Fs } {
-    !(std.sys.Fs.exists(path) ?? false) || nailmark.win.Sys.say(hwnd, wide("There is a file with this name already. Replace it?\n\n${path}"), wide("Nailmark"), 0x134u32) == 6i32
+    !(std.sys.Fs.exists(path) ?? false) || agreed(hwnd, "There is a file with this name already. Replace it?", path, "Replace", false)
 }
 
 /// Saves what is picked, or the whole board, as a picture or an Excalidraw file of the user's choosing.

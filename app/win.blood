@@ -69,13 +69,14 @@ pub extern service Sys {
     fn full_path(path: u64, room: u32, out: u64, name: u64) -> u32 = "GetFullPathNameW";
     fn send(hwnd: u64, kind: u32, w: u64, l: u64) -> i64 = "SendMessageW";
     fn icon(instance: u64, id: u64) -> u64 = "LoadIconW";
+    fn remove_folder(path: u64) -> i32 = "RemoveDirectoryW";
+    fn own_name(module: u64, out: u64, room: u32) -> u32 = "GetModuleFileNameW";
     fn remove(path: u64) -> i32 = "DeleteFileW";
     fn load(name: u64) -> u64 = "LoadLibraryW";
     fn address(module: u64, @ptr name: [u8]) -> u64 = "GetProcAddress";
     /// Calls the function at `address`. Meant for window procedures, it suits any function that
     /// takes up to four plain values.
     fn call(address: u64, a: u64, b: u32, c: u64, d: i64) -> i64 = "CallWindowProcW";
-    fn say(hwnd: u64, text: u64, title: u64, how: u32) -> i32 = "MessageBoxW";
     fn mouse_trail(size: u32, from: Seen, @ptr mut out: [Seen], count: i32, how: u32) -> i32 = "GetMouseMovePointsEx";
     fn pointer_type(id: u32, @ptr mut kind: [u32]) -> i32 = "GetPointerType";
     fn pen_history(id: u32, @ptr mut count: [u32], @ptr mut out: [Pen]) -> i32 = "GetPointerPenInfoHistory";
@@ -124,6 +125,7 @@ pub extern service Sys {
     fn timer(hwnd: u64, id: u64, ms: u32, call: u64) -> u64 = "SetTimer";
     fn stop_timer(hwnd: u64, id: u64) -> i32 = "KillTimer";
     fn peek(mut m: Msg, hwnd: u64, lo: u32, hi: u32, remove: u32) -> i32 = "PeekMessageW";
+    fn focus(hwnd: u64) -> u64 = "SetFocus";
     fn capture(hwnd: u64) -> u64 = "SetCapture";
     fn uncapture() -> i32 = "ReleaseCapture";
     fn key(code: i32) -> i16 = "GetKeyState";

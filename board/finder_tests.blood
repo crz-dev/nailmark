@@ -162,3 +162,15 @@ test "boards are renamed and deleted from their cards" {
         assert b.wanted == .Nothing && b.finding() && stale(mut b, mut px) == 0u64
     }
 }
+
+test "the card of the open board looks like that of the same board read from a file" {
+    provide { std.tasks.PoolTasks } {
+        let b = noted_board("Notes")
+        let letters = b.glyphs.len()
+        b.show_finder(cards(2u64))
+        b.live_card()
+        b.fill_card(1u64, .Some(noted_board("Notes")))
+        assert b.finder.thumbs[0].levels[0].px == b.finder.thumbs[1].levels[0].px
+        assert b.glyphs.len() == letters
+    }
+}

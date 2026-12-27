@@ -1,7 +1,7 @@
 # Builds build\nailmark.exe as a windowed app (no console).
-param([string]$Version = '0.9.0')
 $ErrorActionPreference = 'Stop'
 $root = Split-Path $PSScriptRoot
+$Version = [regex]::Match((Get-Content "$root\app\setup.blood" -Raw), 'VERSION: str = "([\d.]+)"').Groups[1].Value
 $env:Path = "$env:LOCALAPPDATA\Programs\Blood\bin;$env:Path"
 $llvm = "$env:LOCALAPPDATA\Programs\LLVM-23.1.7\bin\clang.exe"
 if (-not $env:BLOOD_CC -and (Test-Path $llvm)) { $env:BLOOD_CC = $llvm }

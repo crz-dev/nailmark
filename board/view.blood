@@ -1269,18 +1269,21 @@ priv fn add_icon(b: Board, id: u64, a: Area, t: Theme, mut scene: ink.Scene) {
 }
 
 /// The mark and the board's name.
-priv fn add_menu_button(b: Board, bar: Bar, at: Area, t: Theme, a: Area, mut scene: ink.Scene) {
-    let k = b.k
-    let c = t.plain
-    let m = (at.y0 + at.y1) * 0.5
-    let o = Pt { x: at.x0 + 8.0 * k, y: m - 9.4 * k }
-    // Five nails and the marks they leave, as on the icon: x, the top of the nail and of the mark.
+/// Five nails and the marks they leave, as on the icon: x, the top of the nail and of the mark.
+priv fn add_nails(o: Pt, k: f32, c: u32, mut scene: ink.Scene) {
     for (x, y, far) in [(1.2f32, 15.0f32, 8.8f32), (4.7, 10.9, 2.4), (8.1, 9.9, 0.5), (11.5, 10.6, 2.0), (14.9, 12.6, 5.2)] {
         scene.panels.push(ink.Panel { x0: o.x + (x - 1.2) * k, y0: o.y + y * k, x1: o.x + (x + 1.2) * k, y1: o.y + (y + 3.3) * k, radius: 1.1 * k, ink: c })
         // Thinning away: a fine line, and a wider one over the half next to the nail.
         icon(o, k, [x, y - 1.7, x, far], 0.4, c, mut scene)
         icon(o, k, [x, y - 1.9, x, (y + far) * 0.5], 0.7, c, mut scene)
     }
+}
+
+priv fn add_menu_button(b: Board, bar: Bar, at: Area, t: Theme, a: Area, mut scene: ink.Scene) {
+    let k = b.k
+    let c = t.plain
+    let m = (at.y0 + at.y1) * 0.5
+    add_nails(Pt { x: at.x0 + 8.0 * k, y: m - 9.4 * k }, k, c, mut scene)
     icon(Pt { x: at.x1 - 12.0 * k, y: m - 0.6 * k }, k, [0.0, 0.0, 2.4, 2.4, 4.8, 0.0], 0.75, t.dim, mut scene)
     let _ = say_all(b, shown_name(b, bar.room + 0.5), Pt { x: at.x0 + 31.0 * k, y: m + 4.6 * k }, 13.0, if b.trouble.is_empty() { c } else { ink_of(b, 2u32) }, a, true, mut scene)
 }

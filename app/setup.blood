@@ -1,0 +1,253 @@
+/// Nailmark puts itself on a PC and takes itself off again. Named "Nailmark-Setup.exe" it offers to
+/// install, for this user only: the program in its own folder, four entries in the Start menu, three
+/// of them with a shortcut key, and `.nail` files that open with a double-click. Nothing is
+/// downloaded, nothing stays running, and no administrator is asked.
+namespace nailmark
+
+/// The build puts this in the program's properties too.
+pub const VERSION: str = "1.0.0"
+
+priv const KIND: str = "Nailmark.board"
+priv const ABOUT: str = "https://github.com/crz-dev/nailmark"
+
+/// Where everything goes. `keys` is the part of the registry, under the current user.
+priv struct Spots { dir: str, exe: str, menu: str, keys: str, listing: str }
+
+/// An entry in the Start menu: its name, what it starts with, what it says, and the letter that
+/// opens it with Ctrl and Alt.
+priv const LINKS: [(str, str, str, u32); 4] = [
+    ("Nailmark", "", "A tiny whiteboard", 0)
+    ("Nailmark sketch", "-new", "A new sketch", 0x44)
+    ("Nailmark screenshot", "-snip", "Draw on a screenshot", 0x47)
+    ("Nailmark over", "-over", "Draw over the screen", 0x46)
+]
+
+/// Where this program itself is.
+priv fn own_path() -> str needs { nailmark.win.Sys, std.Unsafe } {
+    let out = nailmark.win.Sys.alloc(0x40u32, 65536u64)
+    let n = nailmark.win.Sys.own_name(0u64, out, 32767u32)
+    let path = if n == 0u32 { "" } else { read_wide(out) }
+    let _ = nailmark.win.Sys.free(out)
+    path
+}
+
+/// Whether this is a download that has come to be installed: "setup" is in its name.
+priv fn is_setup(path: str) -> bool {
+    for i in name_at(path)..path.len() { if has(path, i, "setup") { return true } }
+    false
+}
+
+/// `NAILMARK_SETUP` names a folder that takes the place of all of it, to try this out in.
+priv fn spots(room: u64) -> Option<Spots> needs { nailmark.win.Sys, std.Unsafe, std.sys.Env } {
+    if std.sys.Env.var("NAILMARK_SETUP") is .Some(dir) {
+        return .Some(Spots { dir: "${dir}\\Nailmark", exe: "${dir}\\Nailmark\\nailmark.exe", menu: dir.clone(), keys: "Software\\Nailmark-try\\Classes", listing: "Software\\Nailmark-try\\Uninstall" })
+    }
+    let .Some(base) = std.sys.Env.var("LOCALAPPDATA") else { return .None }
+    // FOLDERID_Programs.
+    nailmark.com.set_cell(room, nailmark.com.IID, 0x44C32E2BA77F5D77u64)
+    nailmark.com.set_cell(room, nailmark.com.IID + 8u64, 0x514A0501A6ABA2A6u64)
+    nailmark.com.set_cell(room, nailmark.com.OUT, 0u64)
+    if !nailmark.com.fine(nailmark.com.call(room, nailmark.com.function("shell32.dll", "SHGetKnownFolderPath"), [room + nailmark.com.IID, 0u64, 0u64, room + nailmark.com.OUT])) { return .None }
+    let menu = read_wide(nailmark.com.cell(room, nailmark.com.OUT))
+    let dir = "${base}\\Programs\\Nailmark"
+    .Some(Spots { exe: "${dir}\\nailmark.exe", dir, menu, keys: "Software\\Classes", listing: "Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\Nailmark" })
+}
+
+// ---- The registry ----
+
+/// HKEY_CURRENT_USER.
+priv const USER: u64 = 0xFFFFFFFF80000001
+
+/// Whether a registry call worked, which it says with a zero of 32 bits.
+priv fn went(code: u64) -> bool { (code & 0xFFFFFFFFu64) == 0u64 }
+
+priv fn note(room: u64, key: str, name: str, value: str) -> bool needs { nailmark.win.Sys, std.Unsafe } {
+    let text = wide(value)
+    went(nailmark.com.call(room, nailmark.com.function("advapi32.dll", "RegSetKeyValueW"), [USER, wide(key), if name.is_empty() { 0u64 } else { wide(name) }, 1u64, text, (wide_length(text) + 1u64) * 2u64]))
+}
+
+priv fn note_number(room: u64, key: str, name: str, value: u64) needs { nailmark.win.Sys, std.Unsafe } {
+    nailmark.com.set_cell(room, nailmark.com.OUT_TWO, value)
+    let _ = nailmark.com.call(room, nailmark.com.function("advapi32.dll", "RegSetKeyValueW"), [USER, wide(key), wide(name), 4u64, room + nailmark.com.OUT_TWO, 4u64])
+}
+
+/// What a key itself says, or "".
+priv fn noted(room: u64, key: str) -> str needs { nailmark.win.Sys, std.Unsafe } {
+    let out = nailmark.win.Sys.alloc(0x40u32, 2050u64)
+    nailmark.com.set_cell(room, nailmark.com.OUT_TWO, 2048u64)
+    let ok = went(nailmark.com.call(room, nailmark.com.function("advapi32.dll", "RegGetValueW"), [USER, wide(key), 0u64, 2u64, 0u64, out, room + nailmark.com.OUT_TWO]))
+    let text = if ok { read_wide(out) } else { "" }
+    let _ = nailmark.win.Sys.free(out)
+    text
+}
+
+priv fn unnote(room: u64, key: str) needs { nailmark.win.Sys, std.Unsafe } { let _ = nailmark.com.call(room, nailmark.com.function("advapi32.dll", "RegDeleteTreeW"), [USER, wide(key)]) }
+
+/// Has Explorer look again at which program opens what.
+priv fn tell_explorer(room: u64) needs { nailmark.win.Sys, std.Unsafe } { let _ = nailmark.com.call(room, nailmark.com.function("shell32.dll", "SHChangeNotify"), [0x08000000u64, 0u64, 0u64, 0u64]) }
+
+// ---- The Start menu ----
+
+/// Whether Ctrl and Alt, which is AltGr, already types a character with this letter on one of the
+/// keyboards here. That has to go on working.
+priv fn types(room: u64, letter: u32) -> bool needs { nailmark.win.Sys, std.Unsafe } {
+    let memory = nailmark.win.Sys.alloc(0x40u32, 1024u64)
+    let state = std.ffi.MutPtr.from_raw<u8>(memory)
+    for held in [0x11u64, 0x12u64, 0xA2u64, 0xA5u64] { state.write_at(held, 0x80u8) }
+    let boards = memory + 256u64
+    let n = nailmark.com.call(room, nailmark.com.function("user32.dll", "GetKeyboardLayoutList"), [32u64, boards]) & 0xFFFFFFFFu64
+    let ask = nailmark.com.function("user32.dll", "ToUnicodeEx")
+    let found = false
+    for i in 0..std.num.min(n, 32u64) {
+        let layout = std.ffi.MutPtr.from_raw<u64>(boards).read_at(i)
+        if (nailmark.com.call(room, ask, [letter.to_u64(), 0u64, memory, memory + 768u64, 8u64, 4u64, layout]) & 0xFFFFFFFFu64) != 0u64 { found = true }
+    }
+    let _ = nailmark.win.Sys.free(memory)
+    found
+}
+
+/// Writes one entry. One that is there keeps its key, as it may have been changed.
+priv fn add_link(room: u64, at: Spots, i: u64) -> bool needs { nailmark.win.Sys, std.Unsafe, std.sys.Fs } {
+    let (name, start, about, letter) = LINKS[i]
+    let file = "${at.menu}\\${name}.lnk"
+    // CLSID_ShellLink, as IShellLinkW.
+    nailmark.com.set_cell(room, nailmark.com.IID, 0x21401u64)
+    nailmark.com.set_cell(room, nailmark.com.IID + 8u64, 0x46000000000000C0u64)
+    nailmark.com.set_cell(room, nailmark.com.IID + 16u64, 0x214F9u64)
+    nailmark.com.set_cell(room, nailmark.com.IID + 24u64, 0x46000000000000C0u64)
+    nailmark.com.set_cell(room, nailmark.com.OUT, 0u64)
+    let _ = nailmark.com.call(room, nailmark.com.function("ole32.dll", "CoCreateInstance"), [room + nailmark.com.IID, 0u64, 1u64, room + nailmark.com.IID + 16u64, room + nailmark.com.OUT])
+    let link = nailmark.com.cell(room, nailmark.com.OUT)
+    if link == 0u64 { return false }
+    // IPersistFile.
+    let kept = nailmark.com.as_kind(room, link, [0x10Bu64, 0x46000000000000C0u64])
+    let there = (std.sys.Fs.exists(file) ?? false) && nailmark.com.ask(room, kept, 5u64, [wide(file), 0u64])
+    let ok = nailmark.com.ask(room, link, 20u64, [wide(at.exe)]) && nailmark.com.ask(room, link, 11u64, [wide(start)]) && nailmark.com.ask(room, link, 7u64, [wide(about)])
+    if !there && letter != 0u32 && !types(room, letter) { let _ = nailmark.com.ask(room, link, 13u64, [0x600u64 | letter.to_u64()]) }
+    let saved = ok && nailmark.com.ask(room, kept, 6u64, [wide(file), 1u64])
+    nailmark.com.let_go(room, kept)
+    nailmark.com.let_go(room, link)
+    saved
+}
+
+// ---- Coming and going ----
+
+/// Has an open Nailmark save and close, and waits for that.
+priv fn close_open() needs { nailmark.win.Sys, std.Unsafe } {
+    let open = nailmark.win.Sys.find(wide("Nailmark"), 0u64)
+    if open == 0u64 { return }
+    let _ = nailmark.win.Sys.post(open, 0x0010u32, 0u64, 0i64)
+    for _ in 0..120u64 {
+        if nailmark.win.Sys.exists(open) == 0i32 { return }
+        nailmark.win.Sys.sleep(50u32)
+    }
+}
+
+/// Installs, or brings up to date. Returns what went wrong, or "".
+priv fn install(room: u64, at: Spots, from: str) -> str needs { nailmark.win.Sys, std.Unsafe, std.sys.Fs } {
+    let .Ok(bytes) = try std.sys.Fs.read(from) else { return "The download can't be read. Get it again, and start it from your own PC." }
+    if (try std.sys.Fs.make_dir_all(at.dir)).is_err() { return "The folder for Nailmark couldn't be made:\n\n${at.dir}" }
+    if !same_path(from, at.exe) {
+        let done = (try std.sys.Fs.write_atomic(at.exe, bytes.view_of())).is_ok()
+        if !done {
+            // It is open: let it save, and give Windows a moment to let go of it.
+            close_open()
+            for _ in 0..40u64 {
+                done = (try std.sys.Fs.write_atomic(at.exe, bytes.view_of())).is_ok()
+                if done { break }
+                nailmark.win.Sys.sleep(50u32)
+            }
+        }
+        if !done { return "Nailmark is still open. Close it and try again." }
+    }
+    let run = "\"${at.exe}\""
+    let ok = note(room, "${at.keys}\\${KIND}", "", "Nailmark board") && note(room, "${at.keys}\\${KIND}\\DefaultIcon", "", "${run},0") && note(room, "${at.keys}\\${KIND}\\shell\\open\\command", "", "${run} \"%1\"")
+    // Unless another program has them.
+    let whose = noted(room, "${at.keys}\\.nail")
+    if whose.is_empty() || whose == KIND { ok = note(room, "${at.keys}\\.nail", "", KIND) && ok }
+    for i in 0..LINKS.len() { ok = add_link(room, at, i) && ok }
+    // How it shows among the installed apps, and is taken off there.
+    ok = note(room, at.listing, "DisplayName", "Nailmark") && note(room, at.listing, "UninstallString", "${run} -uninstall") && ok
+    let _ = note(room, at.listing, "QuietUninstallString", "${run} -remove")
+    let _ = note(room, at.listing, "DisplayVersion", VERSION)
+    let _ = note(room, at.listing, "DisplayIcon", at.exe)
+    let _ = note(room, at.listing, "InstallLocation", at.dir)
+    let _ = note(room, at.listing, "Publisher", "crz-dev")
+    let _ = note(room, at.listing, "URLInfoAbout", ABOUT)
+    note_number(room, at.listing, "EstimatedSize", bytes.len() / 1024u64)
+    note_number(room, at.listing, "NoModify", 1u64)
+    note_number(room, at.listing, "NoRepair", 1u64)
+    tell_explorer(room)
+    if ok { "" } else { "Not everything could be set up. Nailmark itself is here and works:\n\n${at.exe}" }
+}
+
+/// Takes everything away but the boards. Returns what went wrong, or "".
+priv fn uninstall(room: u64, at: Spots) -> str needs { nailmark.win.Sys, std.Unsafe, std.sys.Fs, std.sys.Env } {
+    if std.sys.Env.var("NAILMARK_SETUP").is_none() { close_open() }
+    if std.sys.Fs.exists(at.exe) ?? false {
+        // A running program can't be deleted, but it can be moved, and Windows clears that folder.
+        let gone = nailmark.win.Sys.remove(wide(at.exe)) != 0i32
+        for _ in 0..40u64 {
+            if gone { break }
+            gone = nailmark.win.Sys.replace(wide(at.exe), wide("${std.sys.Env.var("TEMP") ?? at.menu}\\nailmark-removed-${std.perf.now_ns()}.exe"), 3u32) != 0i32
+            if !gone { nailmark.win.Sys.sleep(50u32) }
+        }
+        if !gone { return "Nailmark is still open. Close it and try again." }
+    }
+    // Only if it is empty.
+    let _ = nailmark.win.Sys.remove_folder(wide(at.dir))
+    for i in 0..LINKS.len() { let _ = nailmark.win.Sys.remove(wide("${at.menu}\\${LINKS[i].0}.lnk")) }
+    // Files of when Nailmark had another name open with it too.
+    for ending in [".nail", ".lyne"] { if noted(room, "${at.keys}\\${ending}") == KIND { unnote(room, "${at.keys}\\${ending}") } }
+    unnote(room, "${at.keys}\\${KIND}")
+    unnote(room, at.listing)
+    tell_explorer(room)
+    ""
+}
+
+/// A small black window in the middle of the display, for a question to fill.
+priv fn little_window(k: f32) -> u64 needs { nailmark.win.Sys, std.Unsafe } {
+    let instance = nailmark.win.Sys.module(0u64)
+    let name = wide("nailmark-setup")
+    let _ = nailmark.win.Sys.register(nailmark.win.Class { style: 0u32, proc: nailmark.win.Sys.window_proc(), extra: 0i32, window_extra: 48i32, instance, icon: nailmark.win.Sys.icon(instance, 1u64), cursor: nailmark.win.Sys.cursor(0u64, 32512u64), brush: 0u64, menu: 0u64, name })
+    let w = (432.0 * k).to_i32()
+    let h = (264.0 * k).to_i32()
+    let hwnd = nailmark.win.Sys.create(0x40000u32, name, wide("Nailmark Setup"), 0x82080000u32, (nailmark.win.Sys.metric(0i32) - w) / 2i32, (nailmark.win.Sys.metric(1i32) - h) / 2i32, w, h, 0u64, 0u64, instance, 0u64)
+    if hwnd == 0u64 { return 0u64 }
+    // Rounded and dark, like the other windows of Windows 11.
+    let _ = nailmark.win.Sys.attribute(hwnd, 33u32, [2u32], 4u32)
+    let _ = nailmark.win.Sys.attribute(hwnd, 20u32, [1u32], 4u32)
+    let _ = nailmark.win.Sys.set_slot(hwnd, PICTURE, nailmark.win.Sys.memory_dc(0u64))
+    let _ = resize_picture(hwnd, w, h)
+    let _ = nailmark.win.Sys.set_slot(hwnd, OWN, (k * 1000.0 + 0.5).to_u64())
+    let _ = nailmark.win.Sys.show(hwnd, 5i32)
+    let _ = nailmark.win.Sys.to_front(hwnd)
+    hwnd
+}
+
+/// Installs or removes, as `given` says. `from` is this program.
+priv fn set_up(from: str, given: str, k: f32) -> u8 needs { nailmark.win.Sys, std.Unsafe, std.sys.Fs, std.sys.Env } {
+    let room = nailmark.com.make_room(0u64)
+    let _ = nailmark.com.call(room, nailmark.com.function("ole32.dll", "CoInitializeEx"), [0u64, 2u64])
+    let .Some(at) = spots(room) else { return 2u8 }
+    if given == "-quiet" { return if install(room, at, from).is_empty() { 0u8 } else { 1u8 } }
+    if given == "-remove" { return if uninstall(room, at).is_empty() { 0u8 } else { 1u8 } }
+    let hwnd = little_window(k)
+    if hwnd == 0u64 { return 2u8 }
+    if given == "-uninstall" {
+        if !put(hwnd, board.Question { title: "Remove Nailmark?", detail: "Your boards stay where they are, for if you come back.", yes: "Remove", no: "Cancel", mark: true }, false) { return 0u8 }
+        let wrong = uninstall(room, at)
+        if !wrong.is_empty() { tell(hwnd, wrong); return 1u8 }
+        let _ = put(hwnd, board.Question { title: "Nailmark is gone", detail: "The marks it left are still in ${folder() ?? "its folder"}", mark: true }, false)
+        return 0u8
+    }
+    let there = std.sys.Fs.exists(at.exe) ?? false
+    let title = if there { "Update Nailmark to ${VERSION}" } else { "Install Nailmark ${VERSION}" }
+    let detail = if there { "Your boards and shortcut keys stay as they are. If Nailmark is open, it saves and closes first." } else { "It takes a second and needs no administrator. After that, Ctrl + Alt + D opens a blank board from anywhere." }
+    if !put(hwnd, board.Question { title, detail, yes: if there { "Update" } else { "Install" }, no: "Cancel", mark: true }, true) { return 0u8 }
+    let wrong = install(room, at, from)
+    if !wrong.is_empty() { tell(hwnd, wrong); return 1u8 }
+    // And there it is.
+    let _ = nailmark.com.call(room, nailmark.com.function("shell32.dll", "ShellExecuteW"), [hwnd, 0u64, wide(at.exe), 0u64, wide(at.dir), 5u64])
+    0u8
+}
