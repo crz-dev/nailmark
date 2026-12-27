@@ -113,6 +113,16 @@ priv fn parted(name: str) -> (str, str) {
     (name.clone(), "")
 }
 
+/// What a row of the open list says. More tools are numbered, as those on the bar are.
+priv fn row_text(b: Board, id: u64) -> (str, str) {
+    let (name, keys) = parted(button_name(b, id))
+    if b.sheet == .Tools {
+        let ids = rows(b)
+        for i in 0..ids.len() { if ids[i] == id { return (name, "${i + 1u64}") } }
+    }
+    (name, keys)
+}
+
 /// A sheet of `w` by `h` units, kept inside the window.
 priv fn fitted(b: Board, x: f32, y: f32, w: f32, h: f32) -> Area {
     let edge = 8.0 * b.k
@@ -157,7 +167,7 @@ priv fn sheet_area(b: Board) -> Area {
     let h: f32 = 12.0
     for i in 0..ids.len() {
         h += if ids[i] == GAP { SPLIT } else { row_of_list(b, ids) }
-        let (name, keys) = parted(button_name(b, ids[i]))
+        let (name, keys) = row_text(b, ids[i])
         w = high(w, said(b, name, LIST_SIZE) + said(b, keys, LIST_SIZE - 1.0))
     }
     w = high((w + 58.0 + (if b.sheet == .Actions || b.sheet == .Card { 0.0 } else { 30.0 })).ceil(), 190.0)
@@ -240,6 +250,7 @@ priv fn toggle_sheet(mut b: Board, sheet: Sheet) {
     b.hex.clear()
     if sheet == .Dyes { b.used = used_dyes(b) }
     b.sheet = sheet
+    if b.animations { b.sheet_ms = 0.0 }
     touch_bars(mut b)
     if sheet == .Keys { b.touch_all() }
 }
@@ -287,6 +298,7 @@ pub fn Board.context(mut b: Board, p: Pt) {
     b.sheet_free = true
     b.sheet_at = p
     b.sheet = .Actions
+    if b.animations { b.sheet_ms = 0.0 }
     touch_bars(mut b)
 }
 
@@ -336,7 +348,7 @@ priv fn add_sheet(b: Board, a: Area, mut scene: ink.Scene) {
             add_icon(b, id, Area { x0: x, y0: at.y0, x1: x + 20.0 * k, y1: at.y1 }, t, mut scene)
             x += 30.0 * k
         }
-        let (name, keys) = parted(button_name(b, id))
+        let (name, keys) = row_text(b, id)
         let y = (at.y0 + at.y1) * 0.5 + 4.6 * k
         say(b, name, Pt { x, y }, LIST_SIZE, if active { t.lit } else if id == DELETE || id == DISCARD { ink_of(b, 2u32) } else { t.plain }, a, true, mut scene)
         say(b, keys, Pt { x: at.x1 - 10.0 * k - said(b, keys, LIST_SIZE - 1.0) * k, y }, LIST_SIZE - 1.0, if active { t.lit } else { t.dim }, a, true, mut scene)
@@ -394,12 +406,12 @@ priv const EDIT_KEYS: [(str, str); 8] = [
     ("Align edges", "Ctrl Shift -arrows"), ("To front / back", "] ["), ("Add a label", "Enter"), ("Keep proportions", "Shift -drag")
 ]
 priv const VIEW_KEYS: [(str, str); 7] = [
-    ("Hand", "H"), ("Pan", "Space -drag"), ("Zoom", "Ctrl -scroll"), ("Fit drawing", "Shift 1"),
-    ("Reset zoom", "Ctrl 0"), ("Grid", "G"), ("Focus mode", "Tab")
+    ("Pan", "Space -drag"), ("Zoom", "Ctrl -scroll"), ("Fit / actual size", "Ctrl 1 0"), ("Dots / light theme", "Ctrl . T"),
+    ("History / replay", "Ctrl H R"), ("Present frames", "F5"), ("Focus mode", "Tab")
 ]
 priv const BOARD_KEYS: [(str, str); 7] = [
-    ("Quick tools", "Q"), ("Find a command", "Ctrl K"), ("Library", "B"), ("All boards", "Ctrl F"),
-    ("Back to board", "Alt Left"), ("Frame / present", "F F5"), ("Export image", "Ctrl E")
+    ("New / open / save", "Ctrl N O S"), ("All boards", "Ctrl F"), ("Export image", "Ctrl E"), ("Clear the board", "Ctrl Del"),
+    ("Find a command", "Ctrl K"), ("Quick tools", "Q"), ("Back to board", "Alt Left")
 ]
 
 priv fn add_keys(b: Board, area: Area, t: Theme, a: Area, mut scene: ink.Scene) {

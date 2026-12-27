@@ -59,7 +59,7 @@ try {
   Check "all boards are shown, and the arrows and Enter open one" ($cards -gt 0 -and (Get-Print) -eq $two -and (Title) -eq 'Nailmark')
   Press 3; Start-Sleep -Milliseconds 500; foreach ($c in 'plan'.ToCharArray()) { Send 0x102 ([int]$c) 0 0 }; Start-Sleep -Milliseconds 300; Key 0x0D; Start-Sleep -Milliseconds 400
   Check "searching finds a board by its name ($(Title))" ((Get-Print) -eq $one -and (Title) -eq 'Plän 图 - Nailmark')
-  Press 3; Start-Sleep -Milliseconds 300; Key 0x1B
+  Press 3; Start-Sleep -Milliseconds 300; Key 0x1B; Start-Sleep -Milliseconds 400
   Check 'Esc goes back to the board' ((Get-Print) -eq $one)
   if ($Keep) { $b = [NailProbe]::Grab($h); $b.Save($Keep); $b.Dispose() }
   $p.Kill(); $p.WaitForExit(); Open-App

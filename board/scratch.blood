@@ -8,6 +8,8 @@ priv const CLEAR: u64 = 120
 priv const CROSSING: f32 = 330.0
 priv const FALLING: f32 = 440.0
 priv const SCRATCHED: f32 = 920.0
+/// How many times slower than that it is shown.
+priv const PATIENCE: f32 = 1.5
 
 /// Above this many lines the drawing falls in one piece, to stay smooth.
 priv const MOST_TORN: u64 = 40000
@@ -34,7 +36,8 @@ priv fn clear_board(mut b: Board) {
         if b.animations { b.scratched.push(b.shapes[i].clone()) }
         b.shapes[i].fading = true
     }
-    erase_marked(mut b)
+    erase_marked(mut b, 1.0)
+    b.moves.clear()
     b.scratch_ms = if b.animations { 0.0 } else { SCRATCHED }
     b.touch_all()
 }
@@ -43,7 +46,7 @@ priv fn is_scratching(b: Board) -> bool { b.scratch_ms < SCRATCHED }
 
 priv fn scratch_step(mut b: Board, ms: f32) {
     if !is_scratching(b) { return }
-    b.scratch_ms += limit(ms, 1.0, 50.0)
+    b.scratch_ms += limit(ms, 1.0, 50.0) / PATIENCE
     if b.scratch_ms >= SCRATCHED { b.scratched.clear() }
     b.touch_all()
 }
@@ -77,24 +80,7 @@ priv fn add_torn(b: Board, mut scene: ink.Scene) {
         let over = side * 22.0 * b.k * part
         let x0 = if n == 0u64 { 0.0 } else { claw_x(b, n - 1u64) }
         let x1 = if n + 1u64 == strips { b.w } else { claw_x(b, n) }
-        let base = scene.segs.len()
-        for i in 0..old.segs.len() {
-            let s = old.segs[i]
-            scene.segs.push(ink.Seg { x0: s.x0 + over, y0: s.y0 + down, r0: s.r0, x1: s.x1 + over, y1: s.y1 + down, r1: s.r1 })
-        }
-        let first = scene.prints.len()
-        for i in 0..old.prints.len() {
-            let p = old.prints[i]
-            p.u -= p.ux * over + p.uy * down
-            p.v -= p.vx * over + p.vy * down
-            scene.prints.push(p)
-        }
-        for i in 0..old.under.len() {
-            let m = old.under[i]
-            let (l, r) = (high(m.x0, x0), low(m.x1, x1))
-            if l >= r { continue }
-            scene.under.push(ink.Mark { from: m.from + base, to: m.to + base, print: if m.print > 0u64 { m.print + first } else { 0u64 }, x0: l + over, x1: r + over, y0: m.y0 + down, y1: m.y1 + down, ..m })
-        }
+        lay_scene(old, 1.0, Pt { x: over, y: down }, 1.0, Area { x0, y0: -1.0e6, x1, y1: 1.0e6 }, mut scene)
     }
 }
 

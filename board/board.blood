@@ -111,6 +111,24 @@ pub struct Board {
     priv tool_ms: f32 = 150.0
     /// How long the board has been being scratched out, and what was on it until the nails are across.
     priv scratch_ms: f32 = SCRATCHED
+    /// Shapes coming and going, and how long ago a list opened, a tip showed and a button gave.
+    priv moves: Vec<Moving> = []
+    priv sheet_ms: f32 = OPENING
+    priv tip_ms: f32 = TIPPING
+    priv given: u64 = 0
+    priv give_ms: f32 = GIVING
+    /// How long the board has been empty.
+    priv calm: f32 = CALM
+    /// How fast the view is dragged, since when and by what that isn't counted yet, and how fast it
+    /// glides on.
+    priv pace: Pt = Pt {}
+    priv paced: f64 = 0.0
+    priv owed: Pt = Pt {}
+    priv coast: Pt = Pt {}
+    /// The picture from before a change of looks, which fades away.
+    priv veil: Vec<u32> = []
+    priv veil_due: bool = false
+    priv veil_ms: f32 = VEILING
     priv scratched: Vec<Shape> = []
     priv tool_from: f32 = 0.0
     priv hover_ms: f32 = 80.0
@@ -512,12 +530,14 @@ priv fn finish(mut b: Board) {
         // A click is enough for a post-it of the usual size.
         s.a = Pt { x: b.from.x - NOTE * 0.5, y: b.from.y - NOTE * 0.5 }
         s.z = Pt { x: s.a.x + NOTE, y: s.a.y + NOTE }
+        come(mut b, s.id)
     }
     // Ignore an accidental click. A dot from a pen is on purpose.
     if !stay && !(free_path(s) && s.pts.len() > 2u64) && high((s.z.x - s.a.x).abs(), (s.z.y - s.a.y).abs()) * scale(b) < 4.0 * b.k {
         let area = cover(b, s)
         touch(mut b, area)
         if b.shapes.len() == 0u64 { b.touch_all() }
+        if b.animations && b.shapes.len() == 0u64 { b.calm = QUIET }
         return
     }
     if s.kind == .Frame { s.text = next_frame_name(b) }
@@ -658,7 +678,7 @@ priv fn glide_to(mut b: Board, p: Pt, to: f32) {
 }
 
 /// Whether the view is still moving by itself, so `step` should be called every frame.
-pub fn Board.gliding(b: Board) -> bool { b.tool_ms < 150.0 || is_scratching(b) || b.hover_ms < 80.0 || b.glide_zoom > 0.0 || b.glide.x != 0.0 || b.glide.y != 0.0 || b.trail.len() > 0u64 || (b.stage.mode == .Show && b.stage.way < 1.0) || b.playing() || b.finder.scroll != b.finder.goal }
+pub fn Board.gliding(b: Board) -> bool { b.tool_ms < 150.0 || is_scratching(b) || feeling(b) || b.hover_ms < 80.0 || b.glide_zoom > 0.0 || b.glide.x != 0.0 || b.glide.y != 0.0 || b.trail.len() > 0u64 || (b.stage.mode == .Show && b.stage.way < 1.0) || b.playing() || b.finder.scroll != b.finder.goal }
 
 /// Moves an easing view, and a fading laser line, on by `ms` milliseconds.
 pub fn Board.step(mut b: Board, ms: f32) {
@@ -672,6 +692,7 @@ pub fn Board.step(mut b: Board, ms: f32) {
         touch_button(mut b, b.hover)
     }
     scratch_step(mut b, ms)
+    feel_step(mut b, ms)
     if b.finder.open { finder_step(mut b, ms); return }
     if b.trail.len() > 0u64 { cool(mut b, limit(ms, 0.0, 100.0)) }
     stage_step(mut b, ms)
@@ -727,9 +748,8 @@ priv fn zoom_to_fit(mut b: Board) {
     let all = Area {}
     for i in 0..b.shapes.len() { all = joined(all, b.shapes[i].bounds) }
     if all.x1 <= all.x0 || all.y1 <= all.y0 { return }
-    b.glide_zoom = 0.0
-    b.zoom = limit(low((b.w / b.k - 120.0) / (all.x1 - all.x0), (b.h / b.k - 190.0) / (all.y1 - all.y0)), 0.1, 2.0)
-    b.cam = Pt { x: (all.x0 + all.x1) * 0.5 - b.w * 0.5 / scale(b), y: (all.y0 + all.y1) * 0.5 - b.h * 0.5 / scale(b) }
+    let zoom = limit(low((b.w / b.k - 120.0) / (all.x1 - all.x0), (b.h / b.k - 190.0) / (all.y1 - all.y0)), 0.1, 2.0)
+    fly_to(mut b, Pt { x: (all.x0 + all.x1) * 0.5 - b.w * 0.5 / (zoom * b.k), y: (all.y0 + all.y1) * 0.5 - b.h * 0.5 / (zoom * b.k) }, zoom)
     b.view_edits += 1u64
     b.touch_all()
 }
@@ -750,6 +770,10 @@ pub fn Board.down(mut b: Board, p: Pt, grab: bool) {
     if b.drag != .None { return }
     b.glide_zoom = 0.0
     b.glide = Pt {}
+    b.coast = Pt {}
+    b.pace = Pt {}
+    b.owed = Pt {}
+    b.paced = b.now
     let i = hit(b, p)
     let open = b.sheet
     // Outside a list, a click only puts it away. Shapes and styles are for drawing with right after.
@@ -787,6 +811,7 @@ priv fn start(mut b: Board, p: Pt, at: Pt) {
         .Select => { pick_down(mut b, p, at); touch_bars(mut b) }
         .Eraser => {
             b.drag = .Erase
+            if b.animations { shine(mut b, at, true) }
             erase_at(mut b, at)
         }
         .Laser => {
@@ -859,7 +884,10 @@ pub fn Board.moved(mut b: Board, p: Pt) {
         start(mut b, to_screen(b, from), from)
     }
     match b.drag {
-        .Pan => b.pan(p.x - was.x, p.y - was.y)
+        .Pan => {
+            b.pan(p.x - was.x, p.y - was.y)
+            feel_pace(mut b, p.x - was.x, p.y - was.y)
+        }
         .Draw => extend(mut b, at)
         .Move => if b.strayed { move_to(mut b, at) }
         .Size { edges } => size_to(mut b, edges, at)
@@ -871,6 +899,7 @@ pub fn Board.moved(mut b: Board, p: Pt) {
         .Erase => {
             let steps = limit(apart(b.last, at) * scale(b) / (4.0 * b.k), 1.0, 400.0).to_u64()
             let from = b.last
+            if b.animations { shine(mut b, at, false) }
             for i in 1..=steps { erase_at(mut b, between(from, at, i.to_f32() / steps.to_f32())) }
         }
         .Caret => if find(b, b.editing) is .Some(e) {
@@ -946,7 +975,7 @@ pub fn Board.up(mut b: Board) {
         }
         .Erase => {
             b.drag = .None
-            erase_marked(mut b)
+            erase_marked(mut b, 0.25)
         }
         .Tap => {
             b.drag = .None
@@ -954,6 +983,10 @@ pub fn Board.up(mut b: Board) {
             let path = b.memory.path.clone()
             ask(mut b, .Open)
             b.picked_file = path
+        }
+        .Pan => {
+            b.drag = .None
+            let_glide(mut b)
         }
         _ => b.drag = .None
     }
@@ -1003,6 +1036,7 @@ pub fn Board.wheel(mut b: Board, p: Pt, delta: f32, sideways: bool, zooming: boo
     }
     if b.stage.mode == .Show && b.stage.way >= 1.0 && delta.abs() >= 100.0 { turn_slide(mut b, delta < 0.0) }
     if is_still(b) { return }
+    b.coast = Pt {}
     let notch = delta.abs() >= 100.0
     if zooming {
         let by = 1.0 + delta.abs() / 120.0 * 0.15
@@ -1030,7 +1064,9 @@ priv fn choose(mut b: Board, t: Tool) {
         b.tool_from = from
         b.tool_ms = 0.0
     }
+    let other = b.tool != t
     b.tool = t
+    if other { let id = tool_button(b); give(mut b, id) }
     if t is .Draw { kind } && is_stock(kind) { b.extra = kind }
     if b.stage.mode == .Glass { b.touch_all() }
     b.view_edits += 1u64
@@ -1088,6 +1124,7 @@ pub fn Board.turn_to(mut b: Board, move next: Board) {
     let w = b.w
     let h = b.h
     b = fresh
+    veil(mut b)
     b.resize(w, h)
 }
 
@@ -1140,10 +1177,11 @@ pub fn Board.key(mut b: Board, code: u64, ctrl: bool, shift: bool) {
     }
     if b.sheet == .Dyes && dye_key(mut b, code, ctrl) { return }
     if b.sheet == .History && rewind_key(mut b, code, ctrl, shift) { return }
+    if !ctrl && list_key(mut b, code) { return }
     // Any other key puts away what is open, and the keys that open something also close it. The
     // keys held along with others (Shift, Ctrl and Alt) do nothing by themselves.
     if b.sheet != .Nothing && !(code >= 0x10u64 && code <= 0x12u64) {
-        let again = (b.sheet == .Shapes && code == 0x53u64 && !ctrl) || (b.sheet == .Tools && code == 0x38u64 && !ctrl) || (b.sheet == .Keys && (code == 0xBFu64 || code == 0x70u64))
+        let again = (b.sheet == .Shapes && code == 0x53u64 && !ctrl) || (b.sheet == .Keys && (code == 0xBFu64 || code == 0x70u64))
         close_sheet(mut b)
         if again { return }
     }
@@ -1162,6 +1200,14 @@ pub fn Board.key(mut b: Board, code: u64, ctrl: bool, shift: bool) {
             0x53 => if shift { Wanted.SaveAs } else { Wanted.Save }
             _ => Wanted.Nothing
         }
+        // The rest of the menu, which works while typing too.
+        match code {
+            0x54 => { press(mut b, THEME); return }
+            0xBE => { press(mut b, GRID); return }
+            0x52 => { if b.shapes.len() > 0u64 { press(mut b, REPLAY) }; return }
+            0x48 => { press(mut b, HISTORY); return }
+            _ => {}
+        }
         if wanted != .Nothing {
             ask(mut b, wanted)
             return
@@ -1175,6 +1221,8 @@ pub fn Board.key(mut b: Board, code: u64, ctrl: bool, shift: bool) {
             0x5A => if shift { b.redo() } else { b.undo() }
             0x59 => b.redo()
             0x30 => glide_to(mut b, middle, 1.0)
+            0x31 => zoom_to_fit(mut b)
+            0x2E | 0x08 => press(mut b, CLEAR)
             0xBB => glide_to(mut b, middle, aimed * 1.25)
             0xBD => glide_to(mut b, middle, aimed / 1.25)
             0x41 => pick_all(mut b)

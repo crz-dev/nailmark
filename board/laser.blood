@@ -39,7 +39,7 @@ priv fn cool(mut b: Board, ms: f32) {
     let n = b.trail.len()
     let gone = 0u64
     for i in 0..n {
-        if i + 1u64 == n && b.drag == .Laser { b.trail[i].age = 0.0 } else { b.trail[i].age += ms }
+        if i + 1u64 == n && b.drag == .Laser { b.trail[i].age = 0.0 } else { b.trail[i].age += if b.tool == .Eraser { ms * 2.6 } else { ms } }
         if b.trail[i].age >= GLOW && gone == i { gone = i + 1u64 }
     }
     if gone == 0u64 { return }
@@ -57,8 +57,11 @@ priv fn add_laser(b: Board, a: Area, mut scene: ink.Scene) {
     if n == 0u64 { return }
     let c = lit(b, 0u64)
     if c.x1 < a.x0 || c.x0 > a.x1 || c.y1 < a.y0 || c.y0 > a.y1 { return }
-    // A wide glow, the line itself, and a bright core.
-    for coat in [(3.0f32, 0.16f32, LASER), (1.0f32, 0.95f32, LASER), (0.42f32, 0.7f32, 0xFFFF9C98u32)] {
+    // A wide glow, the line itself, and a bright core. The eraser only leaves a soft wake.
+    let wake = b.tool == .Eraser
+    let t = theme(b)
+    for coat in [(if wake { 2.3f32 } else { 3.0f32 }, if wake { 0.2f32 } else { 0.16f32 }, if wake { t.plain } else { LASER }), (1.0f32, 0.95f32, LASER), (0.42f32, 0.7f32, 0xFFFF9C98u32)] {
+        if wake && coat.0 <= 1.0 { break }
         let from = scene.segs.len()
         for i in 0..n {
             let q = b.trail[i]

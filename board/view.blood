@@ -95,21 +95,21 @@ priv fn kind_of(b: Board, id: u64) -> Option<Kind> {
 priv fn button_name(b: Board, id: u64) -> str {
     if id == HAND && b.stage.mode == .Glass { return "Use what is below   V" }
     match id {
-        120 => "Clear the board", 118 => "History", 119 => "Drag to go back"
+        120 => "Clear the board   Ctrl Del", 118 => "History   Ctrl H", 119 => "Drag to go back"
         114 => "Search commands   Ctrl K", 115 => "Zoom to ${zoom_number(b)}%   Enter"
         116 => "Copy style", 117 => "Paste style"
         27 => "Play it again   Space", 28 => if b.stage.film >= 0.0 { "Esc stops it" } else { "Save it as a video" }, 29 => "Done   Esc", 30 => "Keep on a new board   Ctrl S"
-        19 => "On top of the screen", 39 => "Present the frames   F5", 40 => "Replay"
+        19 => "On top of the screen", 39 => "Present the frames   F5", 40 => "Replay   Ctrl R"
         1 => "Select   1", 2 => "Move around   H", 3 => "Rectangle   R", 4 => "Ellipse   O"
         5 => "Diamond   D", 6 => "Shapes   3", 7 => "Arrow   4", 8 => "Line   L"
         9 => "Pen   2", 10 => "Marker   M", 11 => "Text   5", 13 => "Picture   I", 12 => "Eraser   7", 14 => "Post-it   6", 15 => "Laser pointer   K", 16 => "More tools   8", 17 => "Frame   F", 18 => "Library   B"
         21 => "Triangle", 22 => "Hexagon", 23 => "Star", 24 => "Cloud", 25 => "Cylinder", 26 => "Speech bubble"
         31 => "Undo   Ctrl Z", 32 => "Redo   Ctrl Y", 33 => "Zoom out   Ctrl -", 34 => "Set zoom", 35 => "Zoom in   Ctrl +"
-        36 => if b.dots { "Hide the dots   G" } else { "Show dots   G" }, 37 => if b.light { "Dark theme" } else { "Light theme" }
-        38 => "Export image   Ctrl E", 71 => "New board   Ctrl N", 72 => "Open a file   Ctrl O", 73 => "Save board   Ctrl S", 74 => "All boards   Ctrl F", 75 => if b.trouble.is_empty() { "Menu" } else { b.trouble.clone() }, 76 => "Keyboard shortcuts   ?"
+        36 => if b.dots { "Hide the dots   Ctrl ." } else { "Show the dots   Ctrl ." }, 37 => if b.light { "Dark theme   Ctrl T" } else { "Light theme   Ctrl T" }
+        38 => "Export image   Ctrl E", 71 => "New board   Ctrl N", 72 => "Open a file   Ctrl O", 73 => "Save board   Ctrl S", 74 => "All boards   Ctrl F", 75 => if b.trouble.is_empty() { "Menu" } else { b.trouble.clone() }, 76 => "Keyboard shortcuts   F1"
         65 => "Thickness, line and fill", 66 => "More actions", 67 => "Put in a frame", 68 => "Add to library", 70 => "Back   Alt Left", 78 => "Link to a board", 79 => "Open the linked board", 80 => "Remove the link", 77 => "Save every frame"
         81 => "Cut   Ctrl X", 82 => "Copy   Ctrl C", 83 => "Paste   Ctrl V", 84 => "Select all   Ctrl A", 85 => "Bring to front   ]", 86 => "Send to back   ["
-        87 => "Group   Ctrl G", 88 => "Ungroup   Ctrl Shift G", 89 => "Copy as a picture   Ctrl Shift C", 90 => "Fit to canvas   Shift 1"
+        87 => "Group   Ctrl G", 88 => "Ungroup   Ctrl Shift G", 89 => "Copy as a picture   Ctrl Shift C", 90 => "Fit to canvas   Ctrl 1"
         91 => if b.finder.linking { "Link to this board   Enter" } else if b.finder.shelf { "Put on the board   Enter" } else { "Open   Enter" }, 92 => "Rename   F2", 93 => "Delete   Del", 94 => "Part of the screen"
         49 => "More colours", 95 => "Straight or bent", 96 => "Right angles", 97 => "Freehand", 98 => "Line up"
         101 => "Left edges   Ctrl Shift Left", 102 => "Centres", 103 => "Right edges   Ctrl Shift Right"
@@ -350,6 +350,7 @@ priv fn hit(b: Board, p: Pt) -> u64 {
 }
 
 priv fn press(mut b: Board, id: u64) {
+    if id != BAR && button(b, id).x1 > 0.0 { give(mut b, id) }
     let middle = Pt { x: (b.w * 0.5).floor(), y: (b.h * 0.5).floor() }
     let aimed = if b.glide_zoom > 0.0 { b.glide_zoom } else { b.zoom }
     if b.sheet == .Commands || b.sheet == .Quick {
@@ -439,11 +440,13 @@ priv fn press(mut b: Board, id: u64) {
         117 => if b.sampled is .Some(style) { apply_sample(mut b, style) }
         35 => glide_to(mut b, middle, aimed * 1.25)
         36 => {
+            veil(mut b)
             b.dots = !b.dots
             b.view_edits += 1u64
             b.touch_all()
         }
         37 => {
+            veil(mut b)
             b.light = !b.light
             // Its picture has the colours of the other theme.
             b.memory = Memory {}
@@ -532,6 +535,7 @@ pub fn Board.show_tip(mut b: Board) {
     if !b.tip_due() { return }
     b.tip = true
     b.known = true
+    if b.animations { b.tip_ms = 0.0 }
     touch_tip(mut b)
 }
 
@@ -1311,8 +1315,10 @@ priv fn add_interface(b: Board, a: Area, mut scene: ink.Scene) {
                 fill = t.soft
             }
             if fill != 0u32 && !dye { add_button(Area { x0: at.x0 + k, y0: at.y0, x1: at.x1 - k, y1: at.y1 }, k, fill, t, mut scene.panels) }
+            let from = tail_of(scene)
             if id == MENU {
                 add_menu_button(b, bar, at, t, a, mut scene)
+                give_way(b, id, at, from, mut scene)
             } else if id == STYLE {
                 let c = t.plain
                 say(b, "Style", Pt { x: at.x0 + 12.0 * k, y: (at.y0 + at.y1) * 0.5 + 4.6 * k }, 13.0, c, a, true, mut scene)
@@ -1326,6 +1332,7 @@ priv fn add_interface(b: Board, a: Area, mut scene: ink.Scene) {
             } else {
                 let palette = if bar.tools { Theme { lit: t.accent, ..t } } else { t }
                 add_icon(b, id, at, palette, mut scene)
+                give_way(b, id, at, from, mut scene)
                 if bar.tools && fill == t.soft {
                     let x = if i == 0u64 && b.stage.mode == .Board { indicator_x(b, middle(at).x) } else { middle(at).x }
                     scene.panels.push(ink.Panel { x0: x - 5.0 * k, y0: at.y1 - 4.0 * k, x1: x + 5.0 * k, y1: at.y1 - 2.0 * k, radius: k, ink: t.accent })
@@ -1336,13 +1343,17 @@ priv fn add_interface(b: Board, a: Area, mut scene: ink.Scene) {
     // From here on, on top of the bars.
     scene.low_panels = scene.panels.len()
     scene.low_over = scene.over.len()
+    let from = tail_of(scene)
     add_sheet(b, a, mut scene)
+    ease_sheet(b, sheet_area(b), from, mut scene)
     let tip = tip_area(b)
     if tip.x1 > tip.x0 {
+        let from = tail_of(scene)
         add_tip(tip, k, t, mut scene.panels)
         let (name, keys) = parted(button_name(b, b.hover))
         say(b, name, Pt { x: tip.x0 + 10.0 * k, y: tip.y0 + 18.5 * k }, TIP_SIZE, t.plain, a, true, mut scene)
         say(b, keys, Pt { x: tip.x1 - (10.0 + said(b, keys, TIP_SIZE)) * k, y: tip.y0 + 18.5 * k }, TIP_SIZE, t.dim, a, true, mut scene)
+        if b.tip_ms < TIPPING { ease_tail(mut scene, from, 1.0, Pt {}, 0.0, settling(b.tip_ms / TIPPING)) }
     }
 }
 
@@ -1373,9 +1384,15 @@ priv fn compose_canvas(b: Board, a: Area, bare: bool) -> ink.Scene {
             let s = b.shapes[i].clone()
             preview_style(b, mut s)
             add_shape(b, s, a, mut scene)
-        } else { add_shape(b, b.shapes[i], a, mut scene) }
+        } else {
+            let part = if bare || b.moves.len() == 0u64 { 1.0 } else { presence(b, b.shapes[i].id) }
+            if part < 1.0 { add_moving(b, b.shapes[i], part, part, mut scene) } else { add_shape(b, b.shapes[i], a, mut scene) }
+        }
     } }
-    if !bare { add_torn(b, mut scene) }
+    if !bare {
+        add_going(b, mut scene)
+        add_torn(b, mut scene)
+    }
     scene
 }
 
@@ -1384,14 +1401,22 @@ priv fn compose(b: Board, a: Area, bare: bool) -> ink.Scene {
     if bare || b.stage.mode == .Replay { return scene }
     let show = b.stage.mode == .Show
     if !show { add_badges(b, a, mut scene) }
-    if b.drag == .Draw { add_shape(b, b.live, a, mut scene); add_progress(b, mut scene) }
+    if b.drag == .Draw {
+        let part = presence(b, b.live.id)
+        if part < 1.0 { add_moving(b, b.live, part, part, mut scene) } else { add_shape(b, b.live, a, mut scene) }
+        add_progress(b, mut scene) }
     add_scratches(b, mut scene)
     add_selection(b, a, mut scene)
     add_laser(b, a, mut scene)
     if show { add_show(b, a, mut scene); return scene }
     if !b.focus && b.stage.mode == .Board && b.shapes.len() == 0u64 && b.drag != .Draw && !is_scratching(b) {
-        add_welcome(b, a, mut scene)
-        add_memory(b, a, mut scene)
+        let from = tail_of(scene)
+        let part = if b.calm >= CALM { 1.0 } else { limit((b.calm - QUIET) / (CALM - QUIET), 0.0, 1.0) }
+        if part > 0.0 {
+            add_welcome(b, a, mut scene)
+            add_memory(b, a, mut scene)
+        }
+        if part < 1.0 { ease_tail(mut scene, from, 1.0, Pt {}, 0.0, part) }
     }
     add_interface(b, a, mut scene)
     scene
@@ -1405,7 +1430,7 @@ priv struct Motion {
 
 priv fn navigating(b: Board) -> bool {
     if b.stage.mode != .Board || b.finder.open || b.cropping != 0u32 || b.editing != 0u32 { return false }
-    if b.drag != .Pan && (b.drag != .None || (b.glide_zoom == 0.0 && b.glide.x == 0.0 && b.glide.y == 0.0)) { return false }
+    if b.drag != .Pan && (b.drag != .None || (b.glide_zoom == 0.0 && b.glide.x == 0.0 && b.glide.y == 0.0 && b.coast.x == 0.0 && b.coast.y == 0.0)) { return false }
     if b.shapes.len() >= 3000u64 { return true }
     if b.images.len() == 0u64 || b.w * b.h < 1500000.0 { return false }
     for s in b.shapes {
@@ -1456,6 +1481,7 @@ priv fn moving_scene(mut b: Board, a: Area) -> ink.Scene needs { std.tasks.Tasks
 
 /// Redraws the changed blocks, restoring the sharp canvas when motion ends.
 pub fn Board.paint(mut b: Board, mut pixels: Vec<u32>) -> Vec<ink.Block> needs { std.tasks.Tasks } {
+    hang_veil(mut b, pixels)
     let moving = navigating(b)
     if !moving && b.motion.pixels.len() > 0u64 {
         b.motion = Motion {}
@@ -1474,6 +1500,7 @@ pub fn Board.paint(mut b: Board, mut pixels: Vec<u32>) -> Vec<ink.Block> needs {
         let recalled = !b.finder.open && !b.memory.path.is_empty()
         if recalled { scene.images.push(std.mem.replace(mut b.memory.thumb, ink.Image {})) }
         ink.paint(mut pixels, b.w.to_u64(), at, scene)
+        lift_veil(b, at, mut pixels)
         if moving { b.motion.pixels = std.mem.replace(mut scene.backdrop, []) }
         let images = std.mem.replace(mut scene.images, [])
         if recalled { b.memory.thumb = (try images.pop()).ok() ?? ink.Image {} }

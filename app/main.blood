@@ -169,7 +169,7 @@ priv fn refresh(hwnd: u64, mut b: board.Board, mut pixels: Vec<u32>) needs { nai
     let blocks = b.paint(mut pixels)
     if blocks.len() > 0u64 { present(hwnd, pixels, w, blocks) }
     // A fading laser line and a replay move on once per frame, not as fast as they can.
-    if b.glowing() || b.playing() {
+    if b.glowing() || b.playing() || (b.easing() && !b.busy()) {
         let _ = nailmark.win.Sys.flush()
         return
     }
@@ -510,12 +510,16 @@ priv fn input(hwnd: u64, mut b: board.Board, mut s: Session, m: nailmark.win.Msg
             if b.busy() { let _ = nailmark.win.Sys.capture(hwnd) }
         }
         0x0202 => {
+            b.now = m.time.to_f64()
             release(mut b)
             if b.wanted == .Open { s.found = true }
         }
         // The extra button for going back, on many mice.
         0x020B => if (m.w >> 16u64) == 1u64 && !b.busy() && !b.finding() { b.settle(); b.wanted = .Return }
-        0x0208 => release(mut b)
+        0x0208 => {
+            b.now = m.time.to_f64()
+            release(mut b)
+        }
         // The right button works as it is let go, like everywhere in Windows.
         0x0204 | 0x0206 => {}
         0x0205 => {

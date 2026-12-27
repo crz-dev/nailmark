@@ -95,7 +95,7 @@ test "tool motion is interruptible and redraws cleanly until idle" {
         assert current > first
         choose(mut b, .Select)
         assert near(current, tool_position(b))
-        for _ in 0..10u64 {
+        for _ in 0..14u64 {
             b.step(16.0)
             assert stale(mut b, mut px) == 0u64
         }

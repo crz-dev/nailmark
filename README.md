@@ -46,6 +46,7 @@ A tiny whiteboard for Windows that opens almost instantly. Written in [Blood](ht
 - **Watch it being drawn.** "Replay the drawing" in the menu draws everything again, line by line, and saves that as an MP4 video in 1080p.
 - **Scratch it all out.** "Clear the board" in the menu drags five nails down the board, and the drawing falls off in strips. What is locked stays, and one undo brings everything back.
 - **Saves pictures.** `Ctrl` `E` writes what is selected, or the whole board, as PNG, SVG, PDF or Excalidraw. SVG and PDF stay sharp at any size.
+- **Feels alive.** Shapes fade as they come and go, lists slide open, buttons give a little, a rough sketch melts into its proper shape, and a flicked view glides on. It all follows the animation setting in Windows, and drawing never waits for it.
 - **Light and dark.**
 
 ![A flow chart with square arrows, words on them, and the panel with more colours](docs/diagram.png)
@@ -84,13 +85,13 @@ A tiny whiteboard for Windows that opens almost instantly. Written in [Blood](ht
 
 ## Controls
 
-The numbers are all you need: `1` to `8` are the tools on the bar, from left to right. The letters are there if you like them.
+The numbers are all you need: `1` to `8` are the tools on the bar, from left to right, and `8` opens more tools with numbers of their own. `Ctrl` with a letter is for the board: everything in the menu has one. In any list the arrow keys and `Enter` work too. The other letters are there if you like them.
 
 | Tool | Key | | Action | Input |
 |---|---|---|---|---|
 | Select | `1` or `V` | | Move around | `Space` + drag, middle-button drag, or scroll |
 | Pen | `2` or `P` | | Zoom | `Ctrl` + scroll, `Ctrl` `+` / `-` |
-| Shapes | `3` or `S`, and `3` again for the next one | | 100%, fit everything | `Ctrl` `0`, `Shift` `1` |
+| Shapes | `3` or `S`, and `3` again for the next one | | 100%, fit everything | `Ctrl` `0`, `Ctrl` `1` |
 | Arrow | `4` or `A` | | Undo, redo | `Ctrl` `Z`, `Ctrl` `Y` |
 | Text | `5` or `T` | | Copy, cut, paste, duplicate | `Ctrl` `C`, `X`, `V`, `D` |
 | Post-it | `6` or `N` | | Copy as a picture | `Ctrl` `Shift` `C` |
@@ -99,10 +100,12 @@ The numbers are all you need: `1` to `8` are the tools on the bar, from left to 
 | Rectangle, ellipse | `R`, `O` | | To front, to back | `]`, `[` |
 | Diamond, line | `D`, `L` | | Write on a shape or arrow | Double-click, or `Enter` |
 | Marker | `M` | | Nudge | Arrow keys, with `Shift` for more |
-| Hand | `H` | | Dots on or off | `G` |
+| Hand | `H` | | Dots, light or dark theme | `Ctrl` `.`, `Ctrl` `T` |
 | Add a picture | `I` | | New board, open a board | `Ctrl` `N`, `Ctrl` `O` |
 | | | | All boards, search | `Ctrl` `F` |
 | Laser pointer | `K` | | Back from a linked board | `Alt` `←`, or the back button of the mouse |
+| | | | History, replay | `Ctrl` `H`, `Ctrl` `R` |
+| | | | Clear the board | `Ctrl` `Del` |
 | | | | Lock, unlock | `Ctrl` `L` |
 | Frame | `F` | | Rename, delete a board or a kept shape | `F2`, `Del` |
 | Library | `B` | | Crop a selected picture | `C`, then `Enter` |

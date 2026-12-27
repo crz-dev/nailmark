@@ -42,6 +42,14 @@ pub fn Board.rested(mut b: Board, now: f64) {
     let line = if b.style.line == 1u32 { 1u32 } else { 0u32 }
     let fresh = Shape { id: b.live.id, seed: b.live.seed, kind: found.kind, style: Style { line, ..b.live.style }, a: found.a, z: found.z, turn: found.turn, bow: found.bow }
     b.rough = std.mem.replace(mut b.live, fresh)
+    // The rough line gives way to the proper one.
+    let sketched = b.rough.clone()
+    build(mut sketched, b.glyphs)
+    // Under a number of its own, as both are seen at once.
+    sketched.id = 0u32
+    go(mut b, sketched, 1.0)
+    let id = b.live.id
+    come(mut b, id)
     b.tidy = found.clone()
     b.tidied = true
     b.held = b.mouse

@@ -1,0 +1,127 @@
+namespace board
+
+/// Runs what is moving to its end, checking every frame.
+priv fn run_out(mut b: Board, mut px: Vec<u32>) -> u64 needs { std.tasks.Tasks } {
+    let bad = 0u64
+    for _ in 0..200u64 {
+        if !b.gliding() { return bad }
+        b.now += 16.0
+        b.step(16.0)
+        bad += stale(mut b, mut px)
+    }
+    bad + 1000000u64
+}
+
+test "shapes, lists, hints and looks come and go, redraw exactly, and come to rest" {
+    provide { std.tasks.PoolTasks } {
+        let b = fresh()
+        b.animations = true
+        let px = Vec.filled<u32>(640000u64, 0u32)
+        assert stale(mut b, mut px) == 0u64
+        for i in 0..3u64 { draw(mut b, .Rect, at(200.0 + i.to_f32() * 150.0, 200.0), at(300.0 + i.to_f32() * 150.0, 300.0)) }
+        assert run_out(mut b, mut px) == 0u64
+        let all = drawn(b)
+        // Deleted, undone, and undone while it is still leaving.
+        b.erase_picked()
+        assert b.shapes.len() == 2u64 && b.moves.len() == 1u64 && stale(mut b, mut px) == 0u64
+        assert run_out(mut b, mut px) == 0u64 && b.moves.len() == 0u64
+        b.undo()
+        assert b.moves.len() == 1u64 && run_out(mut b, mut px) == 0u64 && drawn(b) == all
+        b.redo()
+        b.step(16.0)
+        b.undo()
+        assert run_out(mut b, mut px) == 0u64 && drawn(b) == all
+        // Changing places is no reason to flicker.
+        restack(mut b, false)
+        b.moves.clear()
+        b.undo()
+        assert b.moves.len() == 0u64 && run_out(mut b, mut px) == 0u64 && drawn(b) == all
+        // Copies, and dragging one before it has settled.
+        duplicate(mut b)
+        b.step(16.0)
+        drag(mut b, at(565.0, 218.0), at(620.0, 400.0))
+        assert run_out(mut b, mut px) == 0u64
+        // Erasing leaves a wake.
+        choose(mut b, .Eraser)
+        b.down(at(150.0, 250.0), false)
+        for i in 0..20u64 { b.now += 8.0; b.moved(at(150.0 + i.to_f32() * 10.0, 250.0)); assert stale(mut b, mut px) == 0u64 }
+        b.up()
+        assert run_out(mut b, mut px) == 0u64
+        // Lists, by mouse and by key, and tooltips.
+        for sheet in [Sheet.Main, Sheet.Tools, Sheet.Keys, Sheet.Main] {
+            toggle_sheet(mut b, sheet)
+            assert run_out(mut b, mut px) == 0u64
+        }
+        b.key(0x28u64, false, false)
+        assert b.hover == NEW && stale(mut b, mut px) == 0u64
+        b.key(0x26u64, false, false)
+        assert b.hover == KEYS && stale(mut b, mut px) == 0u64
+        b.key(0x0Du64, false, false)
+        assert b.sheet == .Keys && run_out(mut b, mut px) == 0u64
+        b.key(0x1Bu64, false, false)
+        b.moved(center(button(b, ERASER)))
+        b.show_tip()
+        assert run_out(mut b, mut px) == 0u64
+        // The theme and the dots fade over. In between, the old picture still shows through.
+        b.key(0x54u64, true, false)
+        let _ = b.paint(mut px)
+        assert b.light && px[320500] != theme(b).paper
+        for _ in 0..30u64 { b.step(16.0); let _ = b.paint(mut px) }
+        assert b.veil.len() == 0u64 && stale(mut b, mut px) == 0u64
+        // Emptied, the board says nothing at first.
+        b.key(0x2Eu64, true, false)
+        assert b.shapes.len() == 0u64 && b.calm == 0.0
+        for _ in 0..90u64 { b.step(16.0); assert stale(mut b, mut px) == 0u64 }
+        assert b.calm == 0.0 || b.calm < CALM
+        assert run_out(mut b, mut px) == 0u64 && b.calm >= CALM
+    }
+}
+
+test "a flicked view glides on, and a held one stays" {
+    let b = fresh()
+    b.animations = true
+    for quick in [true, false] {
+        b.now += 1000.0
+        b.down(at(300.0, 300.0), true)
+        for i in 1..12u64 { b.now += 8.0; b.moved(at(300.0 + i.to_f32() * 10.0, 300.0)) }
+        if !quick { b.now += 200.0 }
+        let was = b.cam.x
+        b.up()
+        for _ in 0..200u64 { if b.gliding() { b.step(16.0) } }
+        assert !b.gliding() && (if quick { b.cam.x < was - 60.0 } else { b.cam.x == was })
+    }
+    // A press stops it.
+    b.down(at(300.0, 300.0), true)
+    for i in 1..12u64 { b.now += 8.0; b.moved(at(300.0 + i.to_f32() * 10.0, 300.0)) }
+    b.up()
+    b.step(16.0)
+    b.down(at(400.0, 300.0), true)
+    let was = b.cam.x
+    b.step(16.0)
+    assert b.cam.x == was
+}
+
+test "fitting the drawing flies there, and ends in the same place" {
+    let b = fresh()
+    draw(mut b, .Rect, at(100.0, 100.0), at(200.0, 180.0))
+    b.pan(-700.0, 300.0)
+    let c = fresh()
+    draw(mut c, .Rect, at(100.0, 100.0), at(200.0, 180.0))
+    c.pan(-700.0, 300.0)
+    c.animations = true
+    b.key(0x31u64, true, false)
+    c.key(0x31u64, true, false)
+    assert c.gliding() && c.zoom != b.zoom
+    for _ in 0..200u64 { c.step(16.0) }
+    assert !c.gliding() && (c.zoom - b.zoom).abs() < 0.001 && (c.cam.x - b.cam.x).abs() < 0.5 && (c.cam.y - b.cam.y).abs() < 0.5
+}
+
+test "everything in the menu has a key that does the same" {
+    for id in [GRID, THEME, REPLAY, CLEAR] {
+        let b = fresh()
+        draw(mut b, .Rect, at(100.0, 200.0), at(300.0, 380.0))
+        let code = match id { 36 => 0xBEu64, 37 => 0x54u64, 40 => 0x52u64, _ => 0x2Eu64 }
+        b.key(code, true, false)
+        assert (id == GRID) == !b.dots && (id == THEME) == b.light && (id == REPLAY) == b.playing() && (id == CLEAR) == (b.shapes.len() == 0u64)
+    }
+}

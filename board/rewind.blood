@@ -30,6 +30,8 @@ priv fn travel(mut b: Board, to: u64) {
     while b.past.len() < to && b.future.len() > 0u64 { step_on(mut b) }
     // Undo picks what it brings back. Here that would only flicker.
     unpick(mut b)
+    // The board follows the knob right away.
+    b.moves.clear()
     touch_bars(mut b)
 }
 

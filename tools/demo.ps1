@@ -81,8 +81,8 @@ Click 125 ($tall - 36); Stroke 262,($tall - 86),148,($tall - 86); Shoot ($Shot -
 Key 0x56; Stroke 610,190,640,215; Send 0x200 0 600 390; Shoot ($Shot -replace '\.png$', '-picked.png')
 Key 0x1B; Click 60 39; Click 90 341; Send 0x200 0 600 390; Shoot ($Shot -replace '\.png$', '-light.png'); Click 60 39; Click 90 341; Send 0x200 0 600 390
 # Cleared from the menu, caught halfway, and brought back.
-$q = [NailProbe]::Grab($h); Click 60 39; Click 90 341; Click 60 39; Shoot ($Shot -replace '\.png$', '-menu.png'); Click 90 264; foreach ($n in 1..3) { Shoot ($Shot -replace '\.png$', "-clear$n.png") }; Start-Sleep -Milliseconds 900; Shoot ($Shot -replace '\.png$', '-cleared.png')
-Click $undo ($tall - 36); Key 0x1B; Click 60 39; Click 90 341; Send 0x200 0 600 390; Start-Sleep -Milliseconds 300; $r2 = [NailProbe]::Grab($h); "clearing and undo left $(Compare-Shot $q $r2) different (the redo button)"; $q.Dispose(); $r2.Dispose()
+Start-Sleep -Milliseconds 400; $q = [NailProbe]::Grab($h); Click 60 39; Click 90 341; Click 60 39; Shoot ($Shot -replace '\.png$', '-menu.png'); Click 90 264; foreach ($n in 1..6) { Shoot ($Shot -replace '\.png$', "-clear$n.png") }; Start-Sleep -Milliseconds 1200; Shoot ($Shot -replace '\.png$', '-cleared.png')
+Click $undo ($tall - 36); Key 0x1B; Click 60 39; Click 90 341; Send 0x200 0 600 390; Start-Sleep -Milliseconds 300; $r2 = [NailProbe]::Grab($h); "clearing and undo left $(Compare-Shot $q $r2) different, of which 27 are the redo button"; $q.Dispose(); $r2.Dispose()
 # Ctrl + wheel, both ways, over the middle of the window, then a plain scroll.
 Add-Type -Name N -Namespace W -MemberDefinition '[StructLayout(LayoutKind.Sequential)] public struct P { public int X, Y; } [DllImport("user32")] public static extern bool ClientToScreen(IntPtr h, ref P p);'
 $q = New-Object W.N+P; $q.X = 590; $q.Y = 480; [void][W.N]::ClientToScreen($h, [ref]$q)

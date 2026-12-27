@@ -58,6 +58,7 @@ pub fn Board.show_finder(mut b: Board, move cards: Vec<Card>) {
     b.trail.clear()
     hide_tip(mut b)
     b.hover = 0u64
+    veil(mut b)
     let f = Finder { open: true, cards }
     for i in 0..f.cards.len() {
         f.contents.push(Contents { title: codes_of(if f.cards[i].name.is_empty() { "Untitled" } else { f.cards[i].name }) })
@@ -73,6 +74,7 @@ priv fn close_finder(mut b: Board) {
     close_sheet(mut b)
     b.hover = 0u64
     b.finder = Finder {}
+    veil(mut b)
     b.touch_all()
 }
 

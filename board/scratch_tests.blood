@@ -23,7 +23,7 @@ test "clearing the board scratches everything out, and one undo brings it back" 
         b.tool_ms = 150.0
         press(mut b, CLEAR)
         assert b.shapes.len() == 1u64 && b.scratched.len() == 3u64 && b.gliding()
-        for i in 0..70u64 {
+        for i in 0..165u64 {
             b.step(16.0)
             assert stale(mut b, mut px) == 0u64
             if i == 10u64 { b.moved(at(300.0, 300.0)); assert stale(mut b, mut px) == 0u64 }
@@ -35,7 +35,7 @@ test "clearing the board scratches everything out, and one undo brings it back" 
         press(mut b, CLEAR)
         b.step(16.0)
         b.undo()
-        for i in 0..70u64 { b.step(16.0) }
+        for i in 0..165u64 { b.step(16.0) }
         assert drawn(b) == all && !b.gliding() && stale(mut b, mut px) == 0u64
     }
 }

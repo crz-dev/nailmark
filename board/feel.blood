@@ -1,0 +1,311 @@
+/// The small motions that make things feel handled instead of swapped: shapes that come and go,
+/// lists that open, buttons that give, a view that glides on after a flick, and one look fading into
+/// the next. All of it is short, never in the way of the next click, and off when Windows says so.
+namespace board
+
+// ---- How long things take, in milliseconds ----
+
+priv const COMING: f32 = 170.0
+priv const OPENING: f32 = 130.0
+priv const TIPPING: f32 = 110.0
+priv const GIVING: f32 = 190.0
+priv const VEILING: f32 = 190.0
+/// An empty board stays quiet for a moment before it says anything.
+priv const QUIET: f32 = 450.0
+priv const CALM: f32 = 1050.0
+
+/// More shapes than this at once come and go without a show.
+priv const MOST_COMING: u64 = 80
+
+/// A shape on its way in, known by its number, or on its way out, which is kept here for it.
+priv struct Moving { shape: Shape, out: bool, ms: f32 = 0.0, seen: f32 = 1.0 }
+
+/// Quick at first, and then settling.
+priv fn settling(t: f32) -> f32 {
+    let u = 1.0 - limit(t, 0.0, 1.0)
+    1.0 - u * u * u
+}
+
+// ---- Shapes ----
+
+/// Drops the motion of shape `id` the other way, if there is one. It only changed places then.
+priv fn turned_back(mut b: Board, id: u32, out: bool) -> bool {
+    for i in 0..b.moves.len() {
+        if b.moves[i].shape.id != id || b.moves[i].out == out { continue }
+        let _ = try b.moves.remove(i)
+        return true
+    }
+    false
+}
+
+priv fn come(mut b: Board, id: u32) {
+    if turned_back(mut b, id, false) { return }
+    if !b.animations || id == 0u32 || b.moves.len() >= MOST_COMING { return }
+    b.moves.push(Moving { shape: Shape { id }, out: false })
+}
+
+/// Lets `s`, which is no longer on the board, fade away from being `seen` that much.
+priv fn go(mut b: Board, s: Shape, seen: f32) {
+    if turned_back(mut b, s.id, true) { return }
+    if !b.animations || b.moves.len() >= MOST_COMING { return }
+    let gone = s.clone()
+    gone.on = false
+    gone.fading = false
+    let area = cover(b, gone)
+    touch(mut b, area)
+    b.moves.push(Moving { shape: gone, out: true, seen })
+}
+
+/// How far shape `id` has come in, from 0 to 1.
+priv fn presence(b: Board, id: u32) -> f32 {
+    for i in 0..b.moves.len() { if !b.moves[i].out && b.moves[i].shape.id == id { return settling(b.moves[i].ms / COMING) } }
+    1.0
+}
+
+priv fn moves_step(mut b: Board, ms: f32) {
+    if b.moves.len() == 0u64 { return }
+    let old = std.mem.replace(mut b.moves, [])
+    for m in move old {
+        if m.out {
+            let area = cover(b, m.shape)
+            touch(mut b, area)
+        } else if find(b, m.shape.id) is .Some(i) { touch_at(mut b, i) } else if b.live.id == m.shape.id {
+            let area = cover(b, b.live)
+            touch(mut b, area)
+        } else { continue }
+        m.ms += ms
+        if m.ms < COMING { b.moves.push(m) }
+    }
+}
+
+/// Draws `s` as it comes or goes: `part` of the way there, a little smaller and see-through.
+priv fn add_moving(b: Board, s: Shape, part: f32, alpha: f32, mut scene: ink.Scene) {
+    let own = ink.Scene {}
+    add_shape(b, s, Area { x0: -1.0e6, y0: -1.0e6, x1: 1.0e6, y1: 1.0e6 }, mut own)
+    let c = middle(screen_area(b, s.bounds))
+    let zoom = 0.9 + 0.1 * part
+    lay_scene(own, zoom, Pt { x: c.x * (1.0 - zoom), y: c.y * (1.0 - zoom) }, alpha, Area { x0: -1.0e6, y0: -1.0e6, x1: 1.0e6, y1: 1.0e6 }, mut scene)
+}
+
+priv fn add_going(b: Board, mut scene: ink.Scene) {
+    for i in 0..b.moves.len() {
+        if !b.moves[i].out { continue }
+        let left = 1.0 - settling(b.moves[i].ms / COMING)
+        add_moving(b, b.moves[i].shape, left, left * b.moves[i].seen, mut scene)
+    }
+}
+
+/// Puts what is in `own` into `scene`: only what is within `clip`, `zoom` times the size, and then
+/// moved by `by`.
+priv fn lay_scene(own: ink.Scene, zoom: f32, by: Pt, alpha: f32, clip: Area, mut scene: ink.Scene) {
+    let base = scene.segs.len()
+    let first = scene.prints.len()
+    for i in 0..own.segs.len() {
+        let s = own.segs[i]
+        scene.segs.push(ink.Seg { x0: s.x0 * zoom + by.x, y0: s.y0 * zoom + by.y, r0: s.r0 * zoom, x1: s.x1 * zoom + by.x, y1: s.y1 * zoom + by.y, r1: s.r1 * zoom })
+    }
+    for i in 0..own.prints.len() {
+        let p = own.prints[i]
+        p.ux /= zoom
+        p.uy /= zoom
+        p.vx /= zoom
+        p.vy /= zoom
+        p.u -= p.ux * by.x + p.uy * by.y
+        p.v -= p.vx * by.x + p.vy * by.y
+        scene.prints.push(p)
+    }
+    for i in 0..own.under.len() {
+        let m = own.under[i]
+        let c = Area { x0: high(m.x0, clip.x0), y0: high(m.y0, clip.y0), x1: low(m.x1, clip.x1), y1: low(m.y1, clip.y1) }
+        if c.x0 >= c.x1 || c.y0 >= c.y1 { continue }
+        scene.under.push(ink.Mark { from: m.from + base, to: m.to + base, alpha: m.alpha * alpha, print: if m.print > 0u64 { m.print + first } else { 0u64 }, x0: c.x0 * zoom + by.x, y0: c.y0 * zoom + by.y, x1: c.x1 * zoom + by.x, y1: c.y1 * zoom + by.y, ..m })
+    }
+}
+
+// ---- The interface ----
+
+/// Where a scene ended, to change what is added after it.
+@derive(Copy)
+priv struct Tail { segs: u64, under: u64, panels: u64, over: u64 }
+
+priv fn tail_of(scene: ink.Scene) -> Tail { Tail { segs: scene.segs.len(), under: scene.under.len(), panels: scene.panels.len(), over: scene.over.len() } }
+
+/// Makes everything after `from` see-through, `zoom` times the size around `c`, and `down` lower.
+priv fn ease_tail(mut scene: ink.Scene, from: Tail, zoom: f32, c: Pt, down: f32, alpha: f32) {
+    let x = c.x * (1.0 - zoom)
+    let y = c.y * (1.0 - zoom) + down
+    if zoom != 1.0 || down != 0.0 {
+        for i in from.segs..scene.segs.len() {
+            let s = scene.segs[i]
+            scene.segs[i] = ink.Seg { x0: s.x0 * zoom + x, y0: s.y0 * zoom + y, r0: s.r0 * zoom, x1: s.x1 * zoom + x, y1: s.y1 * zoom + y, r1: s.r1 * zoom }
+        }
+    }
+    for i in from.panels..scene.panels.len() {
+        let p = scene.panels[i]
+        scene.panels[i] = ink.Panel { x0: p.x0 * zoom + x, y0: p.y0 * zoom + y, x1: p.x1 * zoom + x, y1: p.y1 * zoom + y, radius: p.radius * zoom, alpha: p.alpha * alpha, ..p }
+    }
+    for i in from.over..scene.over.len() {
+        let m = scene.over[i]
+        scene.over[i] = ink.Mark { x0: m.x0 * zoom + x, y0: m.y0 * zoom + y, x1: m.x1 * zoom + x, y1: m.y1 * zoom + y, alpha: m.alpha * alpha, ..m }
+    }
+    for i in from.under..scene.under.len() {
+        let m = scene.under[i]
+        scene.under[i] = ink.Mark { alpha: m.alpha * alpha, ..m }
+    }
+}
+
+/// What just opened comes down from its button, or up from the bars at the bottom.
+priv fn ease_sheet(b: Board, area: Area, from: Tail, mut scene: ink.Scene) {
+    if b.sheet_ms >= OPENING { return }
+    let part = settling(b.sheet_ms / OPENING)
+    let way = if b.sheet == .Keys { 0.0 } else if area.y0 < b.h * 0.5 { -9.0 } else { 9.0 }
+    ease_tail(mut scene, from, 1.0, Pt {}, (way * (1.0 - part) * b.k).round(), part)
+}
+
+/// Button `id` gives a little, as if pushed.
+priv fn give(mut b: Board, id: u64) {
+    if !b.animations || b.stage.mode != .Board || b.finder.open { return }
+    touch_button(mut b, b.given)
+    b.given = id
+    b.give_ms = 0.0
+    touch_button(mut b, id)
+}
+
+/// Draws what is on button `id` a little smaller just after it was pushed.
+priv fn give_way(b: Board, id: u64, at: Area, from: Tail, mut scene: ink.Scene) {
+    if id != b.given || b.give_ms >= GIVING { return }
+    ease_tail(mut scene, from, 0.8 + 0.2 * settling(b.give_ms / GIVING), middle(at), 0.0, 1.0)
+}
+
+/// The button of the tool in use.
+priv fn tool_button(b: Board) -> u64 {
+    for id in [SELECT, 9u64, MORE, 7u64, TEXT, 14u64, ERASER, TOOLS] { if is_active(b, id) { return id } }
+    0u64
+}
+
+// ---- The view ----
+
+/// Notes how fast the view is being dragged, in pixels per millisecond.
+priv fn feel_pace(mut b: Board, x: f32, y: f32) {
+    let ms = (b.now - b.paced).to_f32()
+    if ms <= 0.0 { b.owed = Pt { x: b.owed.x + x, y: b.owed.y + y }; return }
+    let part = 1.0 - std.f32.exp(-limit(ms, 1.0, 100.0) / 28.0)
+    let (dx, dy) = ((b.owed.x + x) / ms, (b.owed.y + y) / ms)
+    b.pace = Pt { x: b.pace.x + (dx - b.pace.x) * part, y: b.pace.y + (dy - b.pace.y) * part }
+    b.owed = Pt {}
+    b.paced = b.now
+}
+
+/// Lets go of the view. Flicked, it glides on.
+priv fn let_glide(mut b: Board) {
+    let speed = (b.pace.x * b.pace.x + b.pace.y * b.pace.y).sqrt()
+    if !b.animations || (b.now - b.paced) > 45.0 || speed < 0.25 * b.k { return }
+    let most = low(1.0, 5.0 * b.k / speed)
+    b.coast = Pt { x: b.pace.x * most, y: b.pace.y * most }
+}
+
+priv fn coast_step(mut b: Board, ms: f32) {
+    if b.coast.x == 0.0 && b.coast.y == 0.0 { return }
+    let v = b.coast
+    let left = std.f32.exp(-ms / 190.0)
+    b.pan(v.x * ms, v.y * ms)
+    b.coast = Pt { x: v.x * left, y: v.y * left }
+    if b.coast.x.abs() + b.coast.y.abs() < 0.03 * b.k { b.coast = Pt {} }
+}
+
+/// Takes the view to where `cam` and `zoom` are, by way of what is in between.
+priv fn fly_to(mut b: Board, cam: Pt, zoom: f32) {
+    b.glide = Pt {}
+    b.glide_zoom = 0.0
+    b.coast = Pt {}
+    let was = scale(b)
+    let to = zoom * b.k
+    if b.animations && (was / to - 1.0).abs() > 0.02 {
+        // Zooming about this one point leads there.
+        let by = 1.0 / was - 1.0 / to
+        glide_to(mut b, Pt { x: (cam.x - b.cam.x) / by, y: (cam.y - b.cam.y) / by }, zoom)
+        return
+    }
+    b.zoom = zoom
+    if b.animations { b.glide = Pt { x: (b.cam.x - cam.x) * to, y: (b.cam.y - cam.y) * to } } else { b.cam = cam }
+}
+
+// ---- From one look to another ----
+
+/// Has what is on screen now fade into what comes next.
+priv fn veil(mut b: Board) { if b.animations { b.veil_due = true } }
+
+/// Keeps the last picture when something is about to look different.
+priv fn hang_veil(mut b: Board, pixels: Vec<u32>) {
+    if !b.veil_due { return }
+    b.veil_due = false
+    b.veil_ms = VEILING
+    if pixels.len() != (b.w * b.h).to_u64() || pixels.len() > 9000000u64 { return }
+    b.veil = pixels.clone()
+    b.veil_ms = 0.0
+    b.touch_all()
+}
+
+priv fn lift_veil(b: Board, at: ink.Block, mut pixels: Vec<u32>) {
+    if b.veil_ms >= VEILING || b.veil.len() != pixels.len() { return }
+    let part = (settling(b.veil_ms / VEILING) * 256.0).to_u32()
+    let w = b.w.to_u64()
+    for y in at.y0..at.y1 { for i in y * w + at.x0..y * w + at.x1 { if b.veil[i] != pixels[i] { pixels[i] = ink.mix(b.veil[i], pixels[i], part) } } }
+}
+
+// ---- Time ----
+
+priv fn feeling(b: Board) -> bool { b.moves.len() > 0u64 || (b.sheet_ms < OPENING && b.sheet != .Nothing) || (b.tip_ms < TIPPING && b.tip) || b.give_ms < GIVING || b.coast.x != 0.0 || b.coast.y != 0.0 || b.veil_ms < VEILING || (b.calm < CALM && b.shapes.len() == 0u64) }
+
+/// Whether something small is moving, which is worth drawing once per frame and no more.
+pub fn Board.easing(b: Board) -> bool { feeling(b) }
+
+priv fn feel_step(mut b: Board, ms: f32) {
+    let ms = limit(ms, 1.0, 50.0)
+    if b.veil_ms < VEILING {
+        b.veil_ms += ms
+        if b.veil_ms >= VEILING { b.veil = [] }
+        b.touch_all()
+    }
+    if b.finder.open { return }
+    moves_step(mut b, ms)
+    if b.sheet_ms < OPENING {
+        b.sheet_ms = if b.sheet == .Nothing { OPENING } else { b.sheet_ms + ms }
+        touch_bars(mut b)
+        if b.sheet == .Keys { b.touch_all() }
+    }
+    if b.tip_ms < TIPPING {
+        b.tip_ms += ms
+        touch_tip(mut b)
+    }
+    if b.give_ms < GIVING {
+        b.give_ms += ms
+        touch_button(mut b, b.given)
+    }
+    coast_step(mut b, ms)
+    if b.calm < CALM && !is_scratching(b) && b.shapes.len() == 0u64 {
+        b.calm += ms
+        b.touch_all()
+    }
+}
+
+/// The board has become empty. Its hints wait for the dust to settle.
+priv fn hush(mut b: Board) { if b.animations && b.shapes.len() == 0u64 { b.calm = 0.0 } }
+
+/// Keys in an open list: the arrows walk along it, Enter chooses, and a number takes that tool.
+priv fn list_key(mut b: Board, code: u64) -> bool {
+    if b.sheet != .Main && b.sheet != .Tools && b.sheet != .Actions && b.sheet != .Quick { return false }
+    let ids: Vec<u64> = []
+    for id in move rows(b) { if id != GAP { ids.push(id) } }
+    let n = ids.len()
+    if n == 0u64 { return false }
+    if b.sheet == .Tools && code > 0x30u64 && code <= 0x30u64 + n { press(mut b, ids[code - 0x31u64]); return true }
+    let at = n
+    for i in 0..n { if ids[i] == b.hover { at = i } }
+    if code == 0x0Du64 && at < n { press(mut b, ids[at]); return true }
+    if code != 0x26u64 && code != 0x28u64 { return false }
+    b.hover = if code == 0x28u64 { ids[if at + 1u64 < n { at + 1u64 } else { 0u64 }] } else { ids[if at > 0u64 && at < n { at - 1u64 } else { n - 1u64 }] }
+    b.hover_ms = 80.0
+    touch_bars(mut b)
+    true
+}

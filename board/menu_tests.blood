@@ -205,7 +205,11 @@ test "the numbers follow the tools on the bar, from left to right" {
         assert b.tool == Tool.Draw { kind: Kind.Triangle }
         b.key(0x38u64, false, false)
         assert b.sheet == .Tools && stale(mut b, mut px) == 0u64
+        // And the numbers go on in there.
+        b.key(0x32u64, false, false)
+        assert b.sheet == .Nothing && b.tool == Tool.Draw { kind: Kind.Frame }
         b.key(0x38u64, false, false)
-        assert b.sheet == .Nothing
+        b.key(0x38u64, false, false)
+        assert b.sheet == .Nothing && b.tool == .Hand
     }
 }

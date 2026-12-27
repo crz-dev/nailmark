@@ -28,16 +28,19 @@ priv fn swap_in(mut b: Board, at: u64, from: Option<Shape>, to: Option<Shape>) {
         let fresh = s.clone()
         fresh.on = b.tool == .Select
         fresh.along = false
-        if from is .Some(_) { b.shapes[at] = fresh } else { let _ = try b.shapes.insert(at, fresh) }
+        if from is .Some(_) { b.shapes[at] = fresh } else {
+            let id = fresh.id
+            let _ = try b.shapes.insert(at, fresh)
+            come(mut b, id)
+        }
         touch_at(mut b, at)
-    } else {
-        let _ = try b.shapes.remove(at)
-    }
+    } else if (try b.shapes.remove(at)).ok() is .Some(s) { go(mut b, s, 1.0) }
 }
 
 pub fn Board.undo(mut b: Board) {
     if b.drag != .None { cancel(mut b); return }
     if b.editing != 0u32 { recall_text(mut b, false); return }
+    if can_undo(b) { give(mut b, UNDO) }
     step_back(mut b)
 }
 
@@ -56,6 +59,7 @@ priv fn step_back(mut b: Board) {
 pub fn Board.redo(mut b: Board) {
     if b.drag != .None { return }
     if b.editing != 0u32 { recall_text(mut b, true); return }
+    if can_redo(b) { give(mut b, REDO) }
     step_on(mut b)
 }
 
@@ -75,6 +79,7 @@ priv fn after_history(mut b: Board) {
     if free { for i in 0..b.shapes.len() { if b.shapes[i].locked { b.shapes[i].on = false } } }
     touch_picked(mut b)
     touch_bars(mut b)
+    hush(mut b)
     if b.shapes.len() <= 1u64 { b.touch_all() }
 }
 
@@ -560,7 +565,7 @@ priv fn erase_at(mut b: Board, p: Pt) {
 }
 
 /// Removes every fading shape, as one step.
-priv fn erase_marked(mut b: Board) {
+priv fn erase_marked(mut b: Board, seen: f32) {
     let changes: Vec<Change> = []
     let i = b.shapes.len()
     while i > 0u64 {
@@ -569,11 +574,13 @@ priv fn erase_marked(mut b: Board) {
         touch_at(mut b, i)
         let s = (try b.shapes.remove(i)).ok() ?? Shape {}
         s.fading = false
+        go(mut b, s, seen)
         changes.push(Change { at: i, was: .Some(s), now: .None })
     }
     if changes.len() == 0u64 { return }
     record(mut b, changes)
     touch_bars(mut b)
+    hush(mut b)
     if b.shapes.len() == 0u64 { b.touch_all() }
 }
 
@@ -583,7 +590,7 @@ pub fn Board.erase_picked(mut b: Board) {
     touch_picked(mut b)
     touch_bars(mut b)
     for i in 0..b.shapes.len() { if b.shapes[i].on { b.shapes[i].fading = true } }
-    erase_marked(mut b)
+    erase_marked(mut b, 1.0)
 }
 
 /// Removes what is picked, and what lies in picked frames, once it has been copied.
@@ -686,6 +693,7 @@ priv fn place_copies(mut b: Board, dx: f32, dy: f32) {
         s.from = renamed(s.from, old, new)
         s.to = renamed(s.to, old, new)
         slide(mut s, dx, dy)
+        come(mut b, s.id)
         changes.push(Change { at: first + i, was: .None, now: .Some(s.clone()) })
         b.shapes.push(s)
         touch_at(mut b, first + i)
