@@ -48,7 +48,7 @@ test "every sheet fits the window, redraws exactly, and does what it says" {
                     let there = button(c, all[i].id)
                     click(mut c, center(there))
                     assert c.sheet == (if sheet == .Look { Sheet.Look } else if all[i].id == KEYS { Sheet.Keys } else if all[i].id == SEARCH_TOOLS { Sheet.Commands } else { Sheet.Nothing })
-                    assert c.shapes.len() == (if all[i].id == DELETE { 0u64 } else if all[i].id == DUPLICATE { 2u64 } else { 1u64 })
+                    assert c.shapes.len() == (if all[i].id == DELETE || all[i].id == CLEAR { 0u64 } else if all[i].id == DUPLICATE { 2u64 } else { 1u64 })
                     assert stale(mut c, mut px) == 0u64
                 }
             }

@@ -1,0 +1,41 @@
+namespace board
+
+test "clearing the board scratches everything out, and one undo brings it back" {
+    provide { std.tasks.PoolTasks } {
+        let b = fresh()
+        let px = Vec.filled<u32>(640000u64, 0u32)
+        toggle_sheet(mut b, .Main)
+        assert !on_sheet(b, CLEAR)
+        close_sheet(mut b)
+        for i in 0..4u64 { draw(mut b, .Rect, at(200.0 + i.to_f32() * 120.0, 150.0), at(270.0 + i.to_f32() * 120.0, 420.0)) }
+        b.shapes[0].locked = true
+        let all = drawn(b)
+        toggle_sheet(mut b, .Main)
+        assert on_sheet(b, CLEAR)
+        close_sheet(mut b)
+        // Without animations it is simply gone, except for what is locked.
+        press(mut b, CLEAR)
+        assert b.shapes.len() == 1u64 && !b.gliding() && !can_clear(b) && stale(mut b, mut px) == 0u64
+        b.undo()
+        assert drawn(b) == all && stale(mut b, mut px) == 0u64
+        // With them the nails come down first. The board itself is clear right away.
+        b.animations = true
+        b.tool_ms = 150.0
+        press(mut b, CLEAR)
+        assert b.shapes.len() == 1u64 && b.scratched.len() == 3u64 && b.gliding()
+        for i in 0..60u64 {
+            b.step(16.0)
+            assert stale(mut b, mut px) == 0u64
+            if i == 10u64 { b.moved(at(300.0, 300.0)); assert stale(mut b, mut px) == 0u64 }
+        }
+        assert !is_scratching(b) && !b.gliding() && b.scratched.len() == 0u64
+        b.undo()
+        assert drawn(b) == all && stale(mut b, mut px) == 0u64
+        // An undo halfway leaves nothing behind either.
+        press(mut b, CLEAR)
+        b.step(16.0)
+        b.undo()
+        for i in 0..60u64 { b.step(16.0) }
+        assert drawn(b) == all && !b.gliding() && stale(mut b, mut px) == 0u64
+    }
+}

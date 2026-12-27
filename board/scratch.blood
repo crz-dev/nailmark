@@ -1,0 +1,79 @@
+/// Clearing the board: the hand of the icon scratches the drawing out, and one undo brings it back.
+namespace board
+
+priv const CLEAR: u64 = 120
+
+/// How long the nails take to cross the board, and how long until the last scratch is gone, in
+/// milliseconds.
+priv const CROSSING: f32 = 420.0
+priv const SCRATCHED: f32 = 800.0
+
+/// Whether there is anything to clear. What is locked stays.
+priv fn can_clear(b: Board) -> bool {
+    for i in 0..b.shapes.len() { if !b.shapes[i].locked { return true } }
+    false
+}
+
+priv fn clear_board(mut b: Board) {
+    stop_typing(mut b)
+    stop_crop(mut b)
+    unpick(mut b)
+    if !can_clear(b) { return }
+    b.scratched.clear()
+    for i in 0..b.shapes.len() {
+        if b.shapes[i].locked { continue }
+        // The drawing stays in sight until the nails have crossed it.
+        if b.animations { b.scratched.push(b.shapes[i].clone()) }
+        b.shapes[i].fading = true
+    }
+    erase_marked(mut b)
+    b.scratch_ms = if b.animations { 0.0 } else { SCRATCHED }
+    b.touch_all()
+}
+
+priv fn is_scratching(b: Board) -> bool { b.scratch_ms < SCRATCHED }
+
+priv fn scratch_step(mut b: Board, ms: f32) {
+    if !is_scratching(b) { return }
+    b.scratch_ms += limit(ms, 1.0, 50.0)
+    if b.scratch_ms >= CROSSING { b.scratched.clear() }
+    b.touch_all()
+}
+
+priv fn eased(t: f32) -> f32 {
+    let t = limit(t, 0.0, 1.0)
+    t * t * (3.0 - 2.0 * t)
+}
+
+/// Five nails on their way down, each at the end of its scratch.
+priv fn add_scratches(b: Board, a: Area, mut scene: ink.Scene) {
+    if !is_scratching(b) { return }
+    let k = b.k
+    let t = theme(b)
+    let wide = low(b.w * 0.56, 760.0 * k) / 75.0
+    let far = b.h + 38.0 * wide + 120.0 * k
+    let head = eased(b.scratch_ms / CROSSING) * far
+    let tail = eased((b.scratch_ms - 330.0) / (SCRATCHED - 330.0)) * far
+    let all = Area { x0: 0.0, y0: 0.0, x1: b.w, y1: b.h }
+    // The paper laid bare around each scratch, and then the scratch and its nail.
+    for coat in [(9.0f32, t.paper), (0.0f32, t.plain)] {
+        // As on the icon: thumb first, and how much higher the others are.
+        for (x, y) in [(11.0f32, 38.0f32), (32.0, 8.0), (50.0, 0.0), (68.0, 6.0), (85.5, 20.0)] {
+            let from = scene.segs.len()
+            let x = b.w * 0.5 + (x - 48.0) * wide
+            let up = (y - 38.0) * wide - 60.0 * k
+            let (y0, y1) = (tail + up, head + up)
+            if y1 > y0 {
+                // Widest a little before the nail, and thinning away behind it.
+                let most = y1 - low((y1 - y0) * 0.2, 90.0 * k)
+                let edge = coat.0 * k
+                scene.segs.push(ink.Seg { x0: x, y0, r0: 0.0, x1: x, y1: most, r1: 13.0 * k + edge })
+                scene.segs.push(ink.Seg { x0: x, y0: most, r0: 13.0 * k + edge, x1: x, y1, r1: 6.0 * k + edge })
+            }
+            mark(mut scene, from, coat.1, 1.0, false, all, false)
+            let from = scene.segs.len()
+            scene.segs.push(ink.Seg { x0: x, y0: head + up + 33.0 * k, r0: (18.0 + coat.0) * k, x1: x, y1: head + up + 53.0 * k, r1: (15.0 + coat.0) * k })
+            mark(mut scene, from, coat.1, 1.0, false, all, false)
+        }
+    }
+}

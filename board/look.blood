@@ -18,7 +18,7 @@ priv struct Theme { paper: u32, bar: u32, sheet: u32, rim: u32, edge: u32, hover
 /// Black, white and greys, so the only colours are those of the drawing. In the dark theme the paper
 /// is truly black, which an OLED display leaves unlit.
 priv const DARK: Theme = Theme { paper: 0xFF000000, bar: 0xFF1A1A1A, sheet: 0xFF222222, rim: 0xFF3E3E3E, edge: 0xFF333333, hover: 0xFF2E2E2E, active: 0xFFF5F5F5, lit: 0xFF000000, soft: 0xFF383838, tone: 0xFFFFFFFF, plain: 0xFFF5F5F5, dim: 0xFFB8B8B8, faint: 0xFF757575, dot: 0xFF1C1C1C, accent: 0xFFFFFFFF, near: 0.31, far: 0.36, tint: 58 }
-priv const LIGHT: Theme = Theme { paper: 0xFFFAFAFA, bar: 0xFFFFFFFF, sheet: 0xFFFFFFFF, rim: 0xFFECECEC, edge: 0xFFDEDEDE, hover: 0xFFF0F0F0, active: 0xFF1A1A1A, lit: 0xFFFFFFFF, soft: 0xFFE8E8E8, tone: 0xFF111111, plain: 0xFF1A1A1A, dim: 0xFF666666, faint: 0xFFB0B0B0, dot: 0xFFE4E4E4, accent: 0xFF111111, near: 0.09, far: 0.11, tint: 46 }
+priv const LIGHT: Theme = Theme { paper: 0xFFF7F7F7, bar: 0xFFFFFFFF, sheet: 0xFFFFFFFF, rim: 0xFFDADADA, edge: 0xFFC8C8C8, hover: 0xFFECECEC, active: 0xFF1A1A1A, lit: 0xFFFFFFFF, soft: 0xFFDDDDDD, tone: 0xFF111111, plain: 0xFF1A1A1A, dim: 0xFF555555, faint: 0xFF999999, dot: 0xFFC6C6C6, accent: 0xFF111111, near: 0.13, far: 0.15, tint: 46 }
 
 priv const COLORS: u64 = 8
 priv const DARK_INKS: [u32; 8] = [0xFFF5F6FC, 0xFFB1B2C0, 0xFFFF8A87, 0xFFFFB573, 0xFFFFDA68, 0xFF72E5AE, 0xFF86B9FF, 0xFFD1ABFF]

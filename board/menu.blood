@@ -29,6 +29,7 @@ priv fn rows(b: Board) -> Vec<u64> {
         if b.shapes.len() > 0u64 {
             if b.frame_count() > 0u64 { ids.push(PRESENT) }
             ids.push(REPLAY)
+            if can_clear(b) { ids.push(CLEAR) }
             ids.push(GAP)
         }
         for id in [GRID, THEME, GAP, SEARCH_TOOLS, KEYS] { ids.push(id) }

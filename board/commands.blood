@@ -29,13 +29,14 @@ priv fn commands(b: Board) -> Vec<u64> {
     let found: Vec<u64> = []
     if zoom_number(b) > 0u64 { return [SET_ZOOM].to_vec() }
     let word = folded_of(b.query)
-    for id in [SAMPLE_STYLE, APPLY_STYLE, 9u64, 3u64, 7u64, TEXT, 14u64, PHOTO, FRAME, LIBRARY, HISTORY, SELECT, HAND, ERASER, 10u64, LASER_TOOL, 4u64, 5u64, 8u64, 21u64, 22u64, 23u64, 24u64, 25u64, 26u64, SNIP, GLASS, GRID, THEME, FIT, ZOOM_IN, ZOOM_OUT, NEW, OPEN, SAVE, BOARDS, EXPORT, PRESENT, REPLAY, KEYS] {
+    for id in [SAMPLE_STYLE, APPLY_STYLE, 9u64, 3u64, 7u64, TEXT, 14u64, PHOTO, FRAME, LIBRARY, HISTORY, SELECT, HAND, ERASER, 10u64, LASER_TOOL, 4u64, 5u64, 8u64, 21u64, 22u64, 23u64, 24u64, 25u64, 26u64, SNIP, GLASS, GRID, THEME, FIT, ZOOM_IN, ZOOM_OUT, NEW, OPEN, SAVE, BOARDS, EXPORT, PRESENT, REPLAY, CLEAR, KEYS] {
         if id == SAMPLE_STYLE || id == APPLY_STYLE {
             let (styled, _, _, _) = traits(b)
             if !styled || picked_count(b) == 0u64 || is_held(b) { continue }
             if id == APPLY_STYLE && b.sampled.is_none() { continue }
         }
         if id == PRESENT && b.frame_count() == 0u64 { continue }
+        if id == CLEAR && !can_clear(b) { continue }
         if id == REPLAY && b.shapes.len() == 0u64 { continue }
         let (name, _) = parted(button_name(b, id))
         if word.len() == 0u64 || holds(folded_of(codes_of(name)), word) { found.push(id) }

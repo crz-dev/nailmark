@@ -44,6 +44,7 @@ A tiny whiteboard for Windows that opens almost instantly. Written in [Blood](ht
 - **Present your frames.** `F5` shows them one after the other over the whole screen. Click or press `Space` to go on, drag to point with the laser, or press `P` to draw.
 - **Go back in time.** The clock next to undo and redo opens a slider: drag it left and the board goes back step by step, drag it right and it all returns. Nothing is lost until you draw something new.
 - **Watch it being drawn.** "Replay the drawing" in the menu draws everything again, line by line, and saves that as an MP4 video in 1080p.
+- **Scratch it all out.** "Clear the board" in the menu drags five nails down the board and leaves it blank. What is locked stays, and one undo brings everything back.
 - **Saves pictures.** `Ctrl` `E` writes what is selected, or the whole board, as PNG, SVG, PDF or Excalidraw. SVG and PDF stay sharp at any size.
 - **Light and dark.**
 
