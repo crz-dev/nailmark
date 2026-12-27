@@ -1261,25 +1261,13 @@ priv fn add_menu_button(b: Board, bar: Bar, at: Area, t: Theme, a: Area, mut sce
     let c = t.plain
     let m = (at.y0 + at.y1) * 0.5
     let o = Pt { x: at.x0 + 9.0 * k, y: m - 10.0 * k }
-    // A fingertip and its nail, as on the icon. The arch is also the n of Nailmark.
-    let arch: Vec<f32> = [2.4, 18.0]
-    for i in 0..25u64 {
-        let turn = i.to_f32() / 24.0 * 3.1415927
-        let c = std.f32.cos(turn)
-        arch.push(9.0 - 6.2 * std.f32.pow(c.abs(), 0.88) * (if c < 0.0 { -1.0 } else { 1.0 }))
-        arch.push(9.4 - 7.6 * std.f32.pow(high(std.f32.sin(turn), 0.0), 0.88))
+    // Five nails and the marks they leave, as on the icon: x, the top of the nail and of the mark.
+    for (x, y, far) in [(2.0f32, 15.8f32, 9.2f32), (5.7, 11.4, 2.4), (9.2, 10.3, 0.4), (12.7, 11.1, 2.0), (16.2, 13.2, 5.4)] {
+        scene.panels.push(ink.Panel { x0: o.x + (x - 1.2) * k, y0: o.y + y * k, x1: o.x + (x + 1.2) * k, y1: o.y + (y + 3.3) * k, radius: 1.1 * k, ink: c })
+        // Thinning away: a fine line, and a wider one over the half next to the nail.
+        icon(o, k, [x, y - 1.7, x, far], 0.4, c, mut scene)
+        icon(o, k, [x, y - 1.9, x, (y + far) * 0.5], 0.7, c, mut scene)
     }
-    arch.push(15.6)
-    arch.push(18.0)
-    icon(o, k, arch, 0.85, c, mut scene)
-    // The nail, row by row, and the crescent at its root.
-    for i in 0..13u64 {
-        let y = 5.4 + i.to_f32() * 0.5
-        let up = high(7.8 - y, 0.0) / 3.0
-        let half = 3.0 * std.f32.sqrt(high(1.0 - up * up, 0.0)) - 0.1
-        icon(o, k, [9.0 - half, y, 9.0 + half, y], 0.4, c, mut scene)
-    }
-    icon(o, k, [7.0, 13.9, 9.0, 13.5, 11.0, 13.9], 0.5, c, mut scene)
     icon(o, k, [20.0, 9.0, 22.5, 11.5, 25.0, 9.0], 0.75, t.dim, mut scene)
     let _ = say_all(b, shown_name(b, bar.room + 0.5), Pt { x: at.x0 + 42.0 * k, y: m + 4.6 * k }, 13.0, if b.trouble.is_empty() { c } else { ink_of(b, 2u32) }, a, true, mut scene)
 }

@@ -1,4 +1,4 @@
-# Draws app\nailmark.ico: a fingertip with its nail, in white on black. The arch is also an n.
+# Draws app\nailmark.ico: the five nails of a hand and the marks they leave, in white on black.
 param([string]$Preview)
 $ErrorActionPreference = 'Stop'
 Add-Type -AssemblyName System.Drawing
@@ -15,24 +15,36 @@ function Draw([int]$size) {
   $g.FillPath($paper, $shape)
   # A thin edge, so the black doesn't get lost on a dark taskbar.
   $g.SetClip($shape); $rim = [Drawing.Pen]::new([Drawing.Color]::FromArgb(255, 58, 58, 58), $(if ($size -le 24) { 7 } elseif ($size -le 48) { 4 } else { 1.6 })); $g.DrawPath($rim, $shape); $g.ResetClip()
-  # Smaller sizes get a bolder line and fill more of the square.
-  $line = if ($size -le 16) { 9.5 } elseif ($size -le 24) { 8.5 } elseif ($size -le 48) { 6.8 } else { 5.4 }
-  $gap = if ($size -le 24) { 7 } elseif ($size -le 48) { 5.4 } else { 4.2 }
-  $grow = if ($size -le 24) { 0.84 } elseif ($size -le 48) { 0.76 } else { 0.68 }
-  function Trace($numbers) { $p = for ($i = 0; $i -lt $numbers.Count; $i += 2) { [Drawing.PointF]::new($numbers[$i], $numbers[$i + 1]) }; $path = [Drawing.Drawing2D.GraphicsPath]::new(); $path.AddBeziers([Drawing.PointF[]]$p); $path }
+  # Smaller sizes get wider nails and marks, a clearer gap between them, and fill more of the square.
+  $fill, $wide, $high, $mark, $gap, $long = if ($size -le 24) { 84, 9, 19, 11.6, 7, 0.86 } elseif ($size -le 48) { 76, 8.1, 18.5, 10.4, 5.4, 0.95 } else { 66, 7.3, 18, 9, 4, 1 }
+  # Where the fingertips of a right hand are, thumb first, and how far each has scratched.
+  $xs = 11, 32, 50, 68, 85.5; $ys = 38, 8, 0, 6, 20; $lens = 44, 58, 64, 58, 47
+  $left = 11 - $wide; $right = 85.5 + $wide; $top = -$gap - 64 * $long; $foot = 38 + $high
+  $grow = $fill / [math]::Max($right - $left, $foot - $top)
+  $g.TranslateTransform(50, 50); $g.ScaleTransform($grow, $grow); $g.TranslateTransform(-($left + $right) / 2, -($top + $foot) / 2)
   $white = [Drawing.SolidBrush]::new([Drawing.Color]::FromArgb(245, 245, 245))
-  $g.TranslateTransform(50, 50); $g.ScaleTransform($grow, $grow); $g.TranslateTransform(-50, -49.5)
-  $pen = [Drawing.Pen]::new($white, $line); $pen.StartCap = 'Round'; $pen.EndCap = 'Round'
-  $g.DrawPath($pen, (Trace (21.5, 90, 21.5, 56, 20, 9, 50, 9, 80, 9, 78.5, 56, 78.5, 90)))
-  $nail = Trace (50, 21.5, 64, 21.5, 66.5, 33, 66.5, 47, 66.5, 61, 62, 66, 50, 66, 38, 66, 33.5, 61, 33.5, 47, 33.5, 33, 36, 21.5, 50, 21.5)
-  # A dark line parts the crescent at its root from the rest.
-  $band = [Drawing.Region]::new([Drawing.RectangleF]::new(0, 0, 100, 100)); $over = [Drawing.Drawing2D.GraphicsPath]::new(); $over.AddEllipse(33, 55 - $gap / 2, 34, 30); $under = [Drawing.Drawing2D.GraphicsPath]::new(); $under.AddEllipse(33, 55 + $gap / 2, 34, 30)
-  $band.Intersect($over); $band.Exclude($under)
-  $all = [Drawing.Region]::new($nail); $all.Exclude($band); $g.FillRegion($white, $all)
+  for ($f = 0; $f -lt 5 -and $size -gt 16; $f++) {
+    # The nail: round at its tip, a little narrower at its root.
+    $x = $xs[$f]; $y = $ys[$f]; $w = $wide; $n = $w * 0.86; $t = $y + $w * 0.95; $e = $y + $high; $c = $e - $w * 0.6
+    $p = [Drawing.Drawing2D.GraphicsPath]::new()
+    $p.AddBezier($x - $w, $t, $x - $w, $y + $w * 0.19, $x - $w * 0.55, $y, $x, $y); $p.AddBezier($x, $y, $x + $w * 0.55, $y, $x + $w, $y + $w * 0.19, $x + $w, $t)
+    $p.AddBezier($x + $n, $c, $x + $n * 0.93, $e - $w * 0.06, $x + $n * 0.5, $e, $x, $e); $p.AddBezier($x, $e, $x - $n * 0.5, $e, $x - $n * 0.93, $e - $w * 0.06, $x - $n, $c)
+    $p.CloseFigure(); $g.FillPath($white, $p)
+    # Its mark: widest near the nail, thinning away to a point.
+    $sides = foreach ($side in 1, -1) { foreach ($i in 0..60) { $u = $(if ($side -gt 0) { $i } else { 60 - $i }) / 60; $r = $mark / 2 * [math]::Pow([math]::Max(0.0, [math]::Sin([math]::PI * [math]::Pow($u, 0.404))), 0.75); [Drawing.PointF]::new($x + $side * $r, $y - $gap - $u * $lens[$f] * $long) } }
+    $g.FillPolygon($white, [Drawing.PointF[]]$sides)
+  }
   $g.Dispose()
   # Halve step by step: a plain average, so no detail is skipped.
   while ($b.Width -ge 2 * $size) { $n = [math]::Max($size, [int]($b.Width / 2)); $h = Shrink $b $n; $b.Dispose(); $b = $h }
   if ($b.Width -ne $size) { $h = Shrink $b $size; $b.Dispose(); $b = $h }
+  # So few pixels are placed by hand: each finger is two wide, one apart. The top of its mark, and of its nail.
+  if ($size -eq 16) {
+    $x = 1; foreach ($finger in (7, 12), (3, 10), (1, 9), (2, 10), (5, 11)) { $top, $nail = $finger
+      foreach ($y in $top..($nail + 1)) { if ($y -ne $nail - 1) { $v = if ($y -eq $top) { 105 } elseif ($y -eq $top + 1) { 175 } else { 245 }; $b.SetPixel($x, $y, [Drawing.Color]::FromArgb($v, $v, $v)); $b.SetPixel($x + 1, $y, [Drawing.Color]::FromArgb($v, $v, $v)) } }
+      $x += 3
+    }
+  }
   $b
 }
 function Shrink($from, [int]$n) {
