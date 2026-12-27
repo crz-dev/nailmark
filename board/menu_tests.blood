@@ -185,3 +185,27 @@ test "dots thin out smoothly while zooming" {
         z *= 0.99
     }
 }
+
+test "the numbers follow the tools on the bar, from left to right" {
+    provide { std.tasks.PoolTasks } {
+        let b = fresh()
+        let px = Vec.filled<u32>(640000u64, 0u32)
+        for (code, id) in [(0x31u64, SELECT), (0x32, 9u64), (0x34, 7u64), (0x35, TEXT), (0x36, 14u64), (0x37, ERASER)] {
+            b.key(code, false, false)
+            assert is_active(b, id) && b.sheet == .Nothing && stale(mut b, mut px) == 0u64
+        }
+        // Shapes: shown with the last one used, and then one after the other, round and round.
+        b.key(0x33u64, false, false)
+        assert b.sheet == .Shapes && b.tool == Tool.Draw { kind: Kind.Rect }
+        for want in [Kind.Ellipse, Kind.Diamond, Kind.Triangle] {
+            b.key(0x33u64, false, false)
+            assert b.sheet == .Shapes && b.tool == Tool.Draw { kind: want } && stale(mut b, mut px) == 0u64
+        }
+        for _ in 0..STRIP.len() { b.key(0x33u64, false, false) }
+        assert b.tool == Tool.Draw { kind: Kind.Triangle }
+        b.key(0x38u64, false, false)
+        assert b.sheet == .Tools && stale(mut b, mut px) == 0u64
+        b.key(0x38u64, false, false)
+        assert b.sheet == .Nothing
+    }
+}

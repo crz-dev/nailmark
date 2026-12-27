@@ -3,10 +3,18 @@ namespace board
 
 priv const CLEAR: u64 = 120
 
-/// How long the nails take to cross the board, and how long until the last scratch is gone, in
-/// milliseconds.
-priv const CROSSING: f32 = 420.0
-priv const SCRATCHED: f32 = 800.0
+/// How long a nail takes to cross the board, how long a torn strip takes to fall off it, and how
+/// long all of it lasts, in milliseconds.
+priv const CROSSING: f32 = 330.0
+priv const FALLING: f32 = 440.0
+priv const SCRATCHED: f32 = 920.0
+
+/// Above this many lines the drawing falls in one piece, to stay smooth.
+priv const MOST_TORN: u64 = 40000
+
+/// The hand of the icon, thumb first: where each nail is, how much lower than the highest, and how
+/// long after the first it sets off.
+priv const CLAWS: [(f32, f32, f32); 5] = [(11.0, 38.0, 90.0), (32.0, 8.0, 30.0), (50.0, 0.0, 0.0), (68.0, 6.0, 35.0), (85.5, 20.0, 75.0)]
 
 /// Whether there is anything to clear. What is locked stays.
 priv fn can_clear(b: Board) -> bool {
@@ -22,7 +30,7 @@ priv fn clear_board(mut b: Board) {
     b.scratched.clear()
     for i in 0..b.shapes.len() {
         if b.shapes[i].locked { continue }
-        // The drawing stays in sight until the nails have crossed it.
+        // The drawing stays in sight until it has been torn off.
         if b.animations { b.scratched.push(b.shapes[i].clone()) }
         b.shapes[i].fading = true
     }
@@ -36,44 +44,109 @@ priv fn is_scratching(b: Board) -> bool { b.scratch_ms < SCRATCHED }
 priv fn scratch_step(mut b: Board, ms: f32) {
     if !is_scratching(b) { return }
     b.scratch_ms += limit(ms, 1.0, 50.0)
-    if b.scratch_ms >= CROSSING { b.scratched.clear() }
+    if b.scratch_ms >= SCRATCHED { b.scratched.clear() }
     b.touch_all()
 }
 
-priv fn eased(t: f32) -> f32 {
-    let t = limit(t, 0.0, 1.0)
-    t * t * (3.0 - 2.0 * t)
+/// A number from 0 to 1 that looks random, and is always the same for `n`.
+priv fn dice(n: f32) -> f32 { (chance(77u32, n) + 1.0) * 0.5 }
+
+priv fn claw_unit(b: Board) -> f32 { low(b.w * 0.6, 820.0 * b.k) / 75.0 }
+priv fn claw_x(b: Board, i: u64) -> f32 { b.w * 0.5 + (CLAWS[i].0 - 48.0) * claw_unit(b) }
+
+/// How far down nail `i` is after `part` of its way. It digs in slowly, and then rips.
+priv fn claw_y(b: Board, i: u64, part: f32) -> f32 {
+    let u = claw_unit(b)
+    std.f32.pow(limit(part, 0.0, 1.0), 1.8) * (b.h + 38.0 * u + 140.0 * b.k) + (CLAWS[i].1 - 38.0) * u - 70.0 * b.k
 }
 
-/// Five nails on their way down, each at the end of its scratch.
-priv fn add_scratches(b: Board, a: Area, mut scene: ink.Scene) {
+/// What was on the board: whole at first, then in strips between the scratches that fall off it.
+priv fn add_torn(b: Board, mut scene: ink.Scene) {
+    if b.scratched.len() == 0u64 { return }
+    let all = Area { x0: 0.0, y0: 0.0, x1: b.w, y1: b.h }
+    let old = ink.Scene {}
+    for i in 0..b.scratched.len() { add_shape(b, b.scratched[i], all, mut old) }
+    let strips = if old.segs.len() > MOST_TORN { 1u64 } else { 6u64 }
+    if b.scratch_ms < 370.0 { strips = 1u64 }
+    for n in 0..strips {
+        let side = if strips == 1u64 { 0.0 } else { n.to_f32() - 2.5 }
+        let part = limit((b.scratch_ms - 370.0 - side.abs() * 40.0) / FALLING, 0.0, 1.0)
+        if part >= 1.0 { continue }
+        // Each lets go in its own time, and drifts a little to its side.
+        let down = part * part * b.h * 1.15
+        let over = side * 22.0 * b.k * part
+        let x0 = if n == 0u64 { 0.0 } else { claw_x(b, n - 1u64) }
+        let x1 = if n + 1u64 == strips { b.w } else { claw_x(b, n) }
+        let base = scene.segs.len()
+        for i in 0..old.segs.len() {
+            let s = old.segs[i]
+            scene.segs.push(ink.Seg { x0: s.x0 + over, y0: s.y0 + down, r0: s.r0, x1: s.x1 + over, y1: s.y1 + down, r1: s.r1 })
+        }
+        let first = scene.prints.len()
+        for i in 0..old.prints.len() {
+            let p = old.prints[i]
+            p.u -= p.ux * over + p.uy * down
+            p.v -= p.vx * over + p.vy * down
+            scene.prints.push(p)
+        }
+        for i in 0..old.under.len() {
+            let m = old.under[i]
+            let (l, r) = (high(m.x0, x0), low(m.x1, x1))
+            if l >= r { continue }
+            scene.under.push(ink.Mark { from: m.from + base, to: m.to + base, print: if m.print > 0u64 { m.print + first } else { 0u64 }, x0: l + over, x1: r + over, y0: m.y0 + down, y1: m.y1 + down, ..m })
+        }
+    }
+}
+
+/// Five nails on their way down, each at the end of its scratch, and the crumbs they tear loose.
+priv fn add_scratches(b: Board, mut scene: ink.Scene) {
     if !is_scratching(b) { return }
     let k = b.k
     let t = theme(b)
-    let wide = low(b.w * 0.56, 760.0 * k) / 75.0
-    let far = b.h + 38.0 * wide + 120.0 * k
-    let head = eased(b.scratch_ms / CROSSING) * far
-    let tail = eased((b.scratch_ms - 330.0) / (SCRATCHED - 330.0)) * far
     let all = Area { x0: 0.0, y0: 0.0, x1: b.w, y1: b.h }
     // The paper laid bare around each scratch, and then the scratch and its nail.
-    for coat in [(9.0f32, t.paper), (0.0f32, t.plain)] {
-        // As on the icon: thumb first, and how much higher the others are.
-        for (x, y) in [(11.0f32, 38.0f32), (32.0, 8.0), (50.0, 0.0), (68.0, 6.0), (85.5, 20.0)] {
+    for (edge, dye) in [(8.0f32, t.paper), (0.0f32, t.plain)] {
+        for i in 0..5u64 {
+            let since = b.scratch_ms - CLAWS[i].2
+            let x = claw_x(b, i)
+            let foot = claw_y(b, i, since / CROSSING)
+            let top = high(claw_y(b, i, (since - 390.0) / 420.0), -80.0 * k)
             let from = scene.segs.len()
-            let x = b.w * 0.5 + (x - 48.0) * wide
-            let up = (y - 38.0) * wide - 60.0 * k
-            let (y0, y1) = (tail + up, head + up)
-            if y1 > y0 {
-                // Widest a little before the nail, and thinning away behind it.
-                let most = y1 - low((y1 - y0) * 0.2, 90.0 * k)
-                let edge = coat.0 * k
-                scene.segs.push(ink.Seg { x0: x, y0, r0: 0.0, x1: x, y1: most, r1: 13.0 * k + edge })
-                scene.segs.push(ink.Seg { x0: x, y0: most, r0: 13.0 * k + edge, x1: x, y1, r1: 6.0 * k + edge })
+            // Ragged, in pieces that stay where they were torn.
+            let long = high(foot - top, 1.0)
+            let step = 24.0 * k
+            let y = top
+            let was = 0.0f32
+            let was_x = x
+            while y < foot {
+                let next = low(((y / step).floor() + 1.0) * step, foot)
+                if next - y < 0.01 { next = low(next + step, foot) }
+                let v = (next - top) / long
+                let near = limit((foot - next) / (70.0 * k), 0.0, 1.0)
+                let odd = dice((next / step).floor() + i.to_f32() * 71.0)
+                let r = (13.5 * std.f32.pow(v, 0.7) * (0.5 + 0.5 * near) * (0.74 + 0.4 * odd) + edge) * k
+                let to = x + (odd - 0.5) * 5.0 * k * near
+                scene.segs.push(ink.Seg { x0: was_x, y0: y, r0: was, x1: to, y1: next, r1: r })
+                was = r
+                was_x = to
+                y = next
             }
-            mark(mut scene, from, coat.1, 1.0, false, all, false)
+            mark(mut scene, from, dye, 1.0, false, all, false)
             let from = scene.segs.len()
-            scene.segs.push(ink.Seg { x0: x, y0: head + up + 33.0 * k, r0: (18.0 + coat.0) * k, x1: x, y1: head + up + 53.0 * k, r1: (15.0 + coat.0) * k })
-            mark(mut scene, from, coat.1, 1.0, false, all, false)
+            scene.segs.push(ink.Seg { x0: x, y0: foot + 31.0 * k, r0: (18.0 + edge) * k, x1: x, y1: foot + 52.0 * k, r1: (15.0 + edge) * k })
+            mark(mut scene, from, dye, 1.0, false, all, false)
         }
     }
+    let from = scene.segs.len()
+    for n in 0..90u64 {
+        let i = n % 5u64
+        let way = dice(n.to_f32() + 0.5)
+        let age = b.scratch_ms - CLAWS[i].2 - CROSSING * way
+        if age <= 0.0 || age >= 440.0 { continue }
+        let x = claw_x(b, i) + (dice(n.to_f32() + 200.0) - 0.5) * 0.75 * age * k
+        let y = claw_y(b, i, way) + (0.1 - 0.35 * dice(n.to_f32() + 400.0)) * age * k + 0.0016 * age * age * k
+        let r = (1.4 + 3.4 * dice(n.to_f32() + 600.0)) * (1.0 - age / 440.0) * k
+        scene.segs.push(ink.Seg { x0: x, y0: y, r0: r, x1: x + 0.8 * k, y1: y + 0.8 * k, r1: r })
+    }
+    mark(mut scene, from, t.plain, 1.0, false, all, false)
 }

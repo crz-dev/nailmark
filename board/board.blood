@@ -110,7 +110,7 @@ pub struct Board {
     animations: bool = false
     priv tool_ms: f32 = 150.0
     /// How long the board has been being scratched out, and what was on it until the nails are across.
-    priv scratch_ms: f32 = 800.0
+    priv scratch_ms: f32 = SCRATCHED
     priv scratched: Vec<Shape> = []
     priv tool_from: f32 = 0.0
     priv hover_ms: f32 = 80.0
@@ -1127,6 +1127,11 @@ pub fn Board.key(mut b: Board, code: u64, ctrl: bool, shift: bool) {
             open_commands(mut b)
             return
         }
+        // The shapes stay in sight, and the same key again takes the next one.
+        if code == 0x33u64 && !ctrl && !shift && (b.sheet == .Nothing || b.sheet == .Shapes) {
+            next_shape(mut b)
+            return
+        }
         if !ctrl && code == 0x51u64 {
             b.sheet_at = b.mouse
             toggle_sheet(mut b, .Quick)
@@ -1138,7 +1143,7 @@ pub fn Board.key(mut b: Board, code: u64, ctrl: bool, shift: bool) {
     // Any other key puts away what is open, and the keys that open something also close it. The
     // keys held along with others (Shift, Ctrl and Alt) do nothing by themselves.
     if b.sheet != .Nothing && !(code >= 0x10u64 && code <= 0x12u64) {
-        let again = (b.sheet == .Shapes && code == 0x53u64 && !ctrl) || (b.sheet == .Keys && (code == 0xBFu64 || code == 0x70u64))
+        let again = (b.sheet == .Shapes && code == 0x53u64 && !ctrl) || (b.sheet == .Tools && code == 0x38u64 && !ctrl) || (b.sheet == .Keys && (code == 0xBFu64 || code == 0x70u64))
         close_sheet(mut b)
         if again { return }
     }
@@ -1188,22 +1193,23 @@ pub fn Board.key(mut b: Board, code: u64, ctrl: bool, shift: bool) {
     }
     let step: f32 = if shift { 10.0 } else { 1.0 }
     match code {
+        // The numbers follow the tools on the bar, from left to right.
         0x31 => if shift { zoom_to_fit(mut b) } else { choose(mut b, .Select) }
         0x56 => choose(mut b, .Select)
         0x48 => choose(mut b, .Hand)
-        0x32 => choose(mut b, Tool.Draw { kind: Kind.Rect })
+        0x32 => choose(mut b, Tool.Draw { kind: Kind.Pen })
+        0x33 => choose(mut b, Tool.Draw { kind: Kind.Rect })
+        0x34 => choose(mut b, Tool.Draw { kind: Kind.Arrow })
+        0x35 => choose(mut b, Tool.Draw { kind: Kind.Text })
+        0x36 => choose(mut b, Tool.Draw { kind: Kind.Note })
+        0x37 => choose(mut b, .Eraser)
+        0x38 => press(mut b, TOOLS)
         0x52 => choose(mut b, Tool.Draw { kind: Kind.Rect })
-        0x33 => choose(mut b, Tool.Draw { kind: Kind.Diamond })
         0x44 => choose(mut b, Tool.Draw { kind: Kind.Diamond })
-        0x34 => choose(mut b, Tool.Draw { kind: Kind.Ellipse })
         0x4F => choose(mut b, Tool.Draw { kind: Kind.Ellipse })
-        0x35 => choose(mut b, Tool.Draw { kind: Kind.Arrow })
         0x41 => choose(mut b, Tool.Draw { kind: Kind.Arrow })
-        0x36 => choose(mut b, Tool.Draw { kind: Kind.Line })
         0x4C => choose(mut b, Tool.Draw { kind: Kind.Line })
-        0x37 => choose(mut b, Tool.Draw { kind: Kind.Pen })
         0x50 => choose(mut b, Tool.Draw { kind: Kind.Pen })
-        0x38 => choose(mut b, Tool.Draw { kind: Kind.Text })
         0x54 => choose(mut b, Tool.Draw { kind: Kind.Text })
         0x4D => choose(mut b, Tool.Draw { kind: Kind.Marker })
         0x4E => choose(mut b, Tool.Draw { kind: Kind.Note })
@@ -1211,8 +1217,6 @@ pub fn Board.key(mut b: Board, code: u64, ctrl: bool, shift: bool) {
         0x71 => if only_picked(b) is .Some(i) && b.shapes[i].kind == .Frame { edit_text(mut b, i) }
         0x4B => choose(mut b, .Laser)
         0x43 => press(mut b, CROP)
-        0x39 => choose(mut b, Tool.Draw { kind: Kind.Marker })
-        0x30 => choose(mut b, .Eraser)
         0x45 => choose(mut b, .Eraser)
         0x49 => ask(mut b, .Photo)
         0x42 => ask(mut b, .Library)

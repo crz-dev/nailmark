@@ -16,6 +16,13 @@ priv fn in_strip(id: u64) -> bool {
 /// Whether `kind` is one of those shapes.
 priv fn is_stock(kind: Kind) -> bool { kind == .Rect || kind == .Ellipse || kind == .Diamond || kind == .Line || extra_index(kind) != 99u64 }
 
+/// Shows the shapes with the last one used ready to draw, or takes the next one if they are shown.
+priv fn next_shape(mut b: Board) {
+    let next = 0u64
+    for i in 0..STRIP.len() { if b.tool is .Draw { kind } && kind_of(b, STRIP[i]) == .Some(kind) { next = (i + 1u64) % STRIP.len() } }
+    if b.sheet != .Shapes { press(mut b, MORE) } else if kind_of(b, STRIP[next]) is .Some(kind) { choose(mut b, Tool.Draw { kind }) }
+}
+
 // ---- What is on offer ----
 
 /// The rows of a list, from top to bottom.
@@ -379,8 +386,8 @@ priv fn caps_width(b: Board, keys: str) -> f32 {
 
 // A section on each side starts at the same baseline. The last column holds the key caps.
 priv const DRAW_KEYS: [(str, str); 8] = [
-    ("Select", "V"), ("Pen / marker", "P M"), ("Shapes", "S"), ("Box / oval / diamond", "R O D"),
-    ("Arrow / line", "A L"), ("Text / sticky note", "T N"), ("Picture / crop", "I C"), ("Eraser / laser", "E K")
+    ("Select", "1"), ("Pen", "2"), ("Shapes, next shape", "3"), ("Arrow", "4"),
+    ("Text", "5"), ("Post-it", "6"), ("Eraser", "7"), ("More tools", "8")
 ]
 priv const EDIT_KEYS: [(str, str); 8] = [
     ("Undo / redo", "Ctrl Z Y"), ("Copy / paste", "Ctrl C V"), ("Duplicate", "Ctrl D"), ("Group / lock", "Ctrl G L"),

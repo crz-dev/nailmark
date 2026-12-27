@@ -44,7 +44,7 @@ A tiny whiteboard for Windows that opens almost instantly. Written in [Blood](ht
 - **Present your frames.** `F5` shows them one after the other over the whole screen. Click or press `Space` to go on, drag to point with the laser, or press `P` to draw.
 - **Go back in time.** The clock next to undo and redo opens a slider: drag it left and the board goes back step by step, drag it right and it all returns. Nothing is lost until you draw something new.
 - **Watch it being drawn.** "Replay the drawing" in the menu draws everything again, line by line, and saves that as an MP4 video in 1080p.
-- **Scratch it all out.** "Clear the board" in the menu drags five nails down the board and leaves it blank. What is locked stays, and one undo brings everything back.
+- **Scratch it all out.** "Clear the board" in the menu drags five nails down the board, and the drawing falls off in strips. What is locked stays, and one undo brings everything back.
 - **Saves pictures.** `Ctrl` `E` writes what is selected, or the whole board, as PNG, SVG, PDF or Excalidraw. SVG and PDF stay sharp at any size.
 - **Light and dark.**
 
@@ -84,22 +84,24 @@ A tiny whiteboard for Windows that opens almost instantly. Written in [Blood](ht
 
 ## Controls
 
+The numbers are all you need: `1` to `8` are the tools on the bar, from left to right. The letters are there if you like them.
+
 | Tool | Key | | Action | Input |
 |---|---|---|---|---|
-| Select | `V` or `1` | | Move around | `Space` + drag, middle-button drag, or scroll |
-| Rectangle | `R` or `2` | | Zoom | `Ctrl` + scroll, `Ctrl` `+` / `-` |
-| Diamond | `D` or `3` | | 100%, fit everything | `Ctrl` `0`, `Shift` `1` |
-| Ellipse | `O` or `4` | | Undo, redo | `Ctrl` `Z`, `Ctrl` `Y` |
-| Arrow | `A` or `5` | | Copy, cut, paste, duplicate | `Ctrl` `C`, `X`, `V`, `D` |
-| Line | `L` or `6` | | Copy as a picture | `Ctrl` `Shift` `C` |
-| Pen | `P` or `7` | | Delete, select all | `Del`, `Ctrl` `A` |
-| Text | `T` or `8` | | Group, ungroup | `Ctrl` `G`, `Ctrl` `Shift` `G` |
-| Marker | `M` or `9` | | To front, to back | `]`, `[` |
-| Eraser | `E` or `0` | | Write on a shape or arrow | Double-click, or `Enter` |
-| More shapes | `S` | | Nudge | Arrow keys, with `Shift` for more |
+| Select | `1` or `V` | | Move around | `Space` + drag, middle-button drag, or scroll |
+| Pen | `2` or `P` | | Zoom | `Ctrl` + scroll, `Ctrl` `+` / `-` |
+| Shapes | `3` or `S`, and `3` again for the next one | | 100%, fit everything | `Ctrl` `0`, `Shift` `1` |
+| Arrow | `4` or `A` | | Undo, redo | `Ctrl` `Z`, `Ctrl` `Y` |
+| Text | `5` or `T` | | Copy, cut, paste, duplicate | `Ctrl` `C`, `X`, `V`, `D` |
+| Post-it | `6` or `N` | | Copy as a picture | `Ctrl` `Shift` `C` |
+| Eraser | `7` or `E` | | Delete, select all | `Del`, `Ctrl` `A` |
+| More tools | `8` | | Group, ungroup | `Ctrl` `G`, `Ctrl` `Shift` `G` |
+| Rectangle, ellipse | `R`, `O` | | To front, to back | `]`, `[` |
+| Diamond, line | `D`, `L` | | Write on a shape or arrow | Double-click, or `Enter` |
+| Marker | `M` | | Nudge | Arrow keys, with `Shift` for more |
 | Hand | `H` | | Dots on or off | `G` |
 | Add a picture | `I` | | New board, open a board | `Ctrl` `N`, `Ctrl` `O` |
-| Post-it | `N` | | All boards, search | `Ctrl` `F` |
+| | | | All boards, search | `Ctrl` `F` |
 | Laser pointer | `K` | | Back from a linked board | `Alt` `←`, or the back button of the mouse |
 | | | | Lock, unlock | `Ctrl` `L` |
 | Frame | `F` | | Rename, delete a board or a kept shape | `F2`, `Del` |

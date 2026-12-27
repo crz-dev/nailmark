@@ -100,9 +100,9 @@ priv fn button_name(b: Board, id: u64) -> str {
         116 => "Copy style", 117 => "Paste style"
         27 => "Play it again   Space", 28 => if b.stage.film >= 0.0 { "Esc stops it" } else { "Save it as a video" }, 29 => "Done   Esc", 30 => "Keep on a new board   Ctrl S"
         19 => "On top of the screen", 39 => "Present the frames   F5", 40 => "Replay"
-        1 => "Select   V", 2 => "Move around   H", 3 => "Rectangle   R", 4 => "Ellipse   O"
-        5 => "Diamond   D", 6 => "Shapes   S", 7 => "Arrow   A", 8 => "Line   L"
-        9 => "Pen   P", 10 => "Marker   M", 11 => "Text   T", 13 => "Picture   I", 12 => "Eraser   E", 14 => "Post-it   N", 15 => "Laser pointer   K", 16 => "More tools", 17 => "Frame   F", 18 => "Library   B"
+        1 => "Select   1", 2 => "Move around   H", 3 => "Rectangle   R", 4 => "Ellipse   O"
+        5 => "Diamond   D", 6 => "Shapes   3", 7 => "Arrow   4", 8 => "Line   L"
+        9 => "Pen   2", 10 => "Marker   M", 11 => "Text   5", 13 => "Picture   I", 12 => "Eraser   7", 14 => "Post-it   6", 15 => "Laser pointer   K", 16 => "More tools   8", 17 => "Frame   F", 18 => "Library   B"
         21 => "Triangle", 22 => "Hexagon", 23 => "Star", 24 => "Cloud", 25 => "Cylinder", 26 => "Speech bubble"
         31 => "Undo   Ctrl Z", 32 => "Redo   Ctrl Y", 33 => "Zoom out   Ctrl -", 34 => "Set zoom", 35 => "Zoom in   Ctrl +"
         36 => if b.dots { "Hide the dots   G" } else { "Show dots   G" }, 37 => if b.light { "Dark theme" } else { "Light theme" }
@@ -141,7 +141,8 @@ priv fn button_width(bar: Bar, id: u64) -> f32 {
     if id == GAP { return 13.0 }
     if id == GRIP { return GRIP_WIDE }
     if id == LEVEL { return 54.0 }
-    if id == MENU { return 44.0 + bar.room }
+    if id == MENU { return 48.0 + bar.room }
+    if id == BOARDS { return 32.0 }
     // What is left of the corner beside undo, redo and the divider.
     if id == HISTORY { return CORNER - 12.0 - 13.0 - 2.0 * bar.wide }
     if id == STYLE { return 66.0 }
@@ -1268,16 +1269,16 @@ priv fn add_menu_button(b: Board, bar: Bar, at: Area, t: Theme, a: Area, mut sce
     let k = b.k
     let c = t.plain
     let m = (at.y0 + at.y1) * 0.5
-    let o = Pt { x: at.x0 + 9.0 * k, y: m - 10.0 * k }
+    let o = Pt { x: at.x0 + 8.0 * k, y: m - 9.4 * k }
     // Five nails and the marks they leave, as on the icon: x, the top of the nail and of the mark.
-    for (x, y, far) in [(2.0f32, 15.8f32, 9.2f32), (5.7, 11.4, 2.4), (9.2, 10.3, 0.4), (12.7, 11.1, 2.0), (16.2, 13.2, 5.4)] {
+    for (x, y, far) in [(1.2f32, 15.0f32, 8.8f32), (4.7, 10.9, 2.4), (8.1, 9.9, 0.5), (11.5, 10.6, 2.0), (14.9, 12.6, 5.2)] {
         scene.panels.push(ink.Panel { x0: o.x + (x - 1.2) * k, y0: o.y + y * k, x1: o.x + (x + 1.2) * k, y1: o.y + (y + 3.3) * k, radius: 1.1 * k, ink: c })
         // Thinning away: a fine line, and a wider one over the half next to the nail.
         icon(o, k, [x, y - 1.7, x, far], 0.4, c, mut scene)
         icon(o, k, [x, y - 1.9, x, (y + far) * 0.5], 0.7, c, mut scene)
     }
-    icon(o, k, [20.0, 9.0, 22.5, 11.5, 25.0, 9.0], 0.75, t.dim, mut scene)
-    let _ = say_all(b, shown_name(b, bar.room + 0.5), Pt { x: at.x0 + 42.0 * k, y: m + 4.6 * k }, 13.0, if b.trouble.is_empty() { c } else { ink_of(b, 2u32) }, a, true, mut scene)
+    icon(Pt { x: at.x1 - 12.0 * k, y: m - 0.6 * k }, k, [0.0, 0.0, 2.4, 2.4, 4.8, 0.0], 0.75, t.dim, mut scene)
+    let _ = say_all(b, shown_name(b, bar.room + 0.5), Pt { x: at.x0 + 31.0 * k, y: m + 4.6 * k }, 13.0, if b.trouble.is_empty() { c } else { ink_of(b, 2u32) }, a, true, mut scene)
 }
 
 priv fn add_interface(b: Board, a: Area, mut scene: ink.Scene) {
@@ -1374,7 +1375,7 @@ priv fn compose_canvas(b: Board, a: Area, bare: bool) -> ink.Scene {
             add_shape(b, s, a, mut scene)
         } else { add_shape(b, b.shapes[i], a, mut scene) }
     } }
-    if !bare { for i in 0..b.scratched.len() { add_shape(b, b.scratched[i], a, mut scene) } }
+    if !bare { add_torn(b, mut scene) }
     scene
 }
 
@@ -1384,7 +1385,7 @@ priv fn compose(b: Board, a: Area, bare: bool) -> ink.Scene {
     let show = b.stage.mode == .Show
     if !show { add_badges(b, a, mut scene) }
     if b.drag == .Draw { add_shape(b, b.live, a, mut scene); add_progress(b, mut scene) }
-    add_scratches(b, a, mut scene)
+    add_scratches(b, mut scene)
     add_selection(b, a, mut scene)
     add_laser(b, a, mut scene)
     if show { add_show(b, a, mut scene); return scene }
@@ -1446,7 +1447,7 @@ priv fn moving_scene(mut b: Board, a: Area) -> ink.Scene needs { std.tasks.Tasks
     for i in 0..b.w.to_u64() { scene.columns.push(std.num.min(b.motion.w - 1u64, high(0.0, x + (i.to_f32() + 0.5) * ratio).to_u64())) }
     for i in 0..b.h.to_u64() { scene.offsets.push(std.num.min(b.motion.h - 1u64, high(0.0, y + (i.to_f32() + 0.5) * ratio).to_u64()) * b.motion.w) }
     add_badges(b, a, mut scene)
-    add_scratches(b, a, mut scene)
+    add_scratches(b, mut scene)
     add_selection(b, a, mut scene)
     add_laser(b, a, mut scene)
     add_interface(b, a, mut scene)
